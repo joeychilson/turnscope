@@ -1,0 +1,7 @@
+// turnscope.app: the files in public/, served as they are. A deploy replaces everything turnscope.app serves.
+{
+  "name": "turnscope-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "turnscope.app", "custom_domain": true }]
+}

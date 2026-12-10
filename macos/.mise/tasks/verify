@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="The fast loop: build with zero warnings, then the tests"
+set -euo pipefail
+
+log=$(swift build --build-tests 2>&1) || { echo "$log" | grep -E "error|warning" >&2; exit 1; }
+if grep -q "warning:" <<<"$log"; then grep "warning:" <<<"$log" | sort -u >&2; exit 1; fi
+swift test --skip-build 2>&1 | tail -1

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Run build/Turnscope.app on a frozen sample state in a throwaway home (variants: full, empty, checking)"
+#MISE depends=["build"]
+#USAGE arg "[variant]" default="full" help="Which sample: full, empty or checking"
+set -euo pipefail
+
+home=$(mktemp -d "${TMPDIR:-/tmp}/turnscope-dev.XXXXXX")
+export TURNSCOPE_HOME="$home"
+export TURNSCOPE_NOW="${TURNSCOPE_NOW:-$(date -u +%Y-%m-%dT%H:%M:00Z)}"
+app=build/Turnscope.app/Contents/MacOS/Turnscope
+"$app" debug-sample "${usage_variant:-full}"
+echo "Home $home, frozen at $TURNSCOPE_NOW. Quit from the panel or with Ctrl-C."
+exec "$app"

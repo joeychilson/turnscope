@@ -1,0 +1,3 @@
+# turnscope.app/download/<platform>: where the page's download button and every installed copy's daily update check
+# go. Each line names one exact release (…/releases/download/macos-v0.2.0/Turnscope.dmg), never GitHub's "latest",
+# which every platform shares. Only that platform's `mise run publish` writes its line, once GitHub serves the file.

@@ -1,0 +1,19 @@
+# Turnscope
+
+Each top-level folder is one thing that ships, with its own toolchain, `.mise/` tasks (run them from inside the
+folder) and `AGENTS.md`. Folders share no code.
+
+- `macos/`: the Mac app, which is also the `turnscope` command and the MCP limits tool. Read `macos/AGENTS.md` before
+  building or running it: without `TURNSCOPE_HOME` it works on the real logins, state file and agent configs.
+- `site/`: turnscope.app, static files on Cloudflare.
+
+## Contracts
+
+- `turnscope.app/download/<platform>` (`site/public/_redirects`) is where the page's download goes and where every
+  installed copy reads the newest version from: `…/releases/download/<platform>-v<version>/<file>`. Never move it,
+  and never point it at GitHub's "latest", which every platform shares. Only that platform's `mise run publish`
+  moves it, once GitHub serves the file.
+- Releases are tagged `<platform>-v<version>` in one GitHub repository.
+- A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys. The page live
+  there today isn't from this repo: the first deploy, which the first `mise run publish` runs, replaces it with
+  `site/public/`.

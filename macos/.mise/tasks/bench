@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+#MISE description="Measure a release build on the sample state in a throwaway home: opening, key to frame, idle CPU and wakeups, memory"
+#USAGE flag "--idle <seconds>" default="600" help="How long to measure CPU with the panel closed"
+#USAGE flag "--opens <count>" default="10" help="How many times to open the panel"
+# It puts the panel on screen and gives it the keyboard, so run it while nobody is using this Mac. The terminal needs
+# Accessibility (to press the menu bar item); keys go to the bench's own copy only.
+set -euo pipefail
+
+idle=${usage_idle:-600}
+opens=${usage_opens:-10}
+
+log=$(swift build --product Turnscope 2>&1) || { echo "$log" | grep -E "error" >&2; exit 1; }
+sample="$(swift build --show-bin-path)/Turnscope"
+mise run build --release >/dev/null
+probe=build/bench-probe
+[[ $probe -nt .mise/bench-probe.swift ]] || swiftc -O -o $probe .mise/bench-probe.swift
+
+home=$(mktemp -d "${TMPDIR:-/tmp}/turnscope-bench.XXXXXX")
+export TURNSCOPE_HOME=$home
+"$sample" debug-sample full >/dev/null
+TURNSCOPE_BENCH=1 build/Turnscope.app/Contents/MacOS/Turnscope 2>"$home/bench.log" &
+pid=$!
+trap 'kill $pid 2>/dev/null || true; sleep 0.5; rm -rf "$home"' EXIT
+
+# The app writes "bench open|key <uptime>" once each frame is handed to the window server.
+frame() { sleep 0.4; awk -v what="$1" '$2 == what { t = $3 } END { print t }' "$home/bench.log"; }
+ms() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", (b - a) * 1000 }'; }
+median() { printf '%s\n' "$@" | sort -n | awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }'; }
+mb() { awk -v b="$1" 'BEGIN { printf "%.1f MB", b / 1048576 }'; }
+keys() { $probe key $pid "$@" >/dev/null; sleep 0.4; }
+# Reads the probe's usage line for the copy; if it has quit, stops and keeps its log.
+measure() {
+  if ! kill -0 $pid 2>/dev/null; then
+    status=0
+    wait $pid || status=$?
+    trap - EXIT
+    echo "bench: Turnscope quit $1 (status $status); its log is $home/bench.log" >&2
+    exit 1
+  fi
+  read -r cpu mem peak wakes idle_wakes <<<"$($probe usage $pid)"
+}
+
+sleep 5
+measure "before opening"
+idle_mem=$mem
+
+openings=()
+for ((i = 0; i < opens; i++)); do
+  start=$($probe click $pid)
+  openings+=("$(ms "$start" "$(frame open)")")
+  keys esc
+done
+measure "while opening"
+open_mem=$mem
+
+pushes=()
+for _ in 1 2 3 4 5; do
+  $probe click $pid >/dev/null
+  sleep 0.4
+  start=$($probe key $pid cmd-,)
+  pushes+=("$(ms "$start" "$(frame key)")")
+  keys esc esc
+done
+measure "on ⌘,"
+
+# Settings, each topic in turn (going back lights the topic's row, so ↓ moves to the next), then closed.
+$probe click $pid >/dev/null
+sleep 0.4
+keys cmd-, down down down down return
+keys esc down return
+keys esc down return
+keys esc esc esc
+measure "in the Settings tour"
+tour_mem=$mem
+cpu0=$cpu wakes0=$wakes idle_wakes0=$idle_wakes
+sleep "$idle"
+measure "while idle"
+cpu1=$cpu
+per_minute() { awk -v a="$1" -v b="$2" -v t="$idle" 'BEGIN { printf "%.1f", (b - a) / t * 60 }'; }
+
+printf '%-28s %s\n' \
+  "first open" "${openings[0]} ms" \
+  "later opens (median)" "$(median "${openings[@]:1}") ms" \
+  "key to frame, ⌘, (median)" "$(median "${pushes[@]}") ms" \
+  "idle CPU, panel closed" "$(awk -v a="$cpu0" -v b="$cpu1" -v t="$idle" 'BEGIN { printf "%.3f%% of a core over %ds", (b - a) / t * 100, t }')" \
+  "idle wakeups, panel closed" "$(per_minute "$wakes0" "$wakes") a minute ($(per_minute "$idle_wakes0" "$idle_wakes") woke an idle CPU)" \
+  "memory at idle" "$(mb "$idle_mem")" \
+  "after opening" "$(mb "$open_mem")" \
+  "after a Settings tour" "$(mb "$tour_mem")" \
+  "settled (${idle}s later)" "$(mb "$mem")" \
+  "peak" "$(mb "$peak")"

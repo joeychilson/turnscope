@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+#MISE description="Build build/Turnscope.app (debug; --release for an optimized universal copy), signed with $DEVELOPER_ID or ad hoc"
+#USAGE flag "--release" help="An optimized universal build, stripped, its symbols in build/Turnscope.app.dSYM"
+set -euo pipefail
+
+config=debug
+[[ "${usage_release:-false}" == "true" ]] && config=release
+# A release runs on the Intel Macs macOS 26 still supports too; a debug build stays native, and fast.
+flags=(-c "$config")
+[[ $config == release ]] && flags+=(--arch arm64 --arch x86_64)
+
+log=$(swift build "${flags[@]}" --product Turnscope 2>&1) || { echo "$log" | grep -E "error|warning" >&2; exit 1; }
+if grep -q "warning:" <<<"$log"; then grep "warning:" <<<"$log" | sort -u >&2; exit 1; fi
+
+version=$(sed -n 's/.*static let version = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
+bundle_id=$(sed -n 's/.*static let bundleID = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
+app=build/Turnscope.app
+rm -rf "$app" "$app.dSYM"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+bin=$app/Contents/MacOS/Turnscope
+products=$(swift build "${flags[@]}" --show-bin-path)
+cp "$products/Turnscope" "$bin"
+# Half a release binary is symbols: they stay in the dSYM the build made, kept beside the app for reading crash
+# reports with atos, and the app's copy is stripped.
+if [[ $config == release ]]; then
+  ditto "$products/Turnscope.dSYM" "$app.dSYM"
+  strip -rSTx -no_code_signature_warning "$bin"
+fi
+
+# Absolute paths: actool hands its work to a running ibtoold, maybe another checkout's, which reads relative ones there.
+xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx --minimum-deployment-target 26.0 \
+  --app-icon AppIcon --output-partial-info-plist "$PWD/build/assets.plist" --errors --warnings \
+  "$PWD/Resources/AppIcon.icon" "$PWD/Resources/Assets.xcassets" >/dev/null
+
+cat >"$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>Turnscope</string>
+  <key>CFBundleIdentifier</key><string>$bundle_id</string>
+  <key>CFBundleName</key><string>Turnscope</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSUIElement</key><true/>
+  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+</dict>
+</plist>
+PLIST
+
+if [[ -n "${DEVELOPER_ID:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$app"
+else
+  codesign --force --sign - "$app"
+fi
+echo "Built $app ($config, $version)"

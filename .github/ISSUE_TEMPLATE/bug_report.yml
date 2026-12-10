@@ -1,0 +1,37 @@
+name: Bug report
+description: Something Turnscope did wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps, from launching Turnscope if you can.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        Settings › Copy diagnostics, or the output of `turnscope diag`. It names the Turnscope and macOS versions,
+        and holds no logins, emails or keys.
+      render: text
+    validations:
+      required: true

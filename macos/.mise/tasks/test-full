@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Every test, the slow ones too (they make, sign and open real disk images)"
+set -euo pipefail
+
+log=$(swift build --build-tests 2>&1) || { echo "$log" | grep -E "error|warning" >&2; exit 1; }
+TURNSCOPE_SLOW_TESTS=1 swift test --skip-build 2>&1 | tail -1
