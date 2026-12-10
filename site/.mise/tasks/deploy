@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 #MISE description="Deploy public/ to turnscope.app on Cloudflare, exactly as committed"
-# Needs CLOUDFLARE_API_TOKEN (a token that can edit Workers; a stored wrangler login is never used), and
-# CLOUDFLARE_ACCOUNT_ID if the token reaches more than one account.
+# Needs a Cloudflare token that can edit Workers: CLOUDFLARE_API_TOKEN, else the Keychain item below (a stored
+# wrangler login is never used), and CLOUDFLARE_ACCOUNT_ID if the token reaches more than one account.
 set -euo pipefail
 
 fail() { echo "deploy: $*" >&2; exit 1; }
-[[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || fail "set CLOUDFLARE_API_TOKEN to a Cloudflare token that can edit Workers"
+keychain=(-a "$USER" -s turnscope-cloudflare)
+: "${CLOUDFLARE_API_TOKEN:=$(security find-generic-password "${keychain[@]}" -w 2>/dev/null || true)}"
+[[ -n $CLOUDFLARE_API_TOKEN ]] || fail "set CLOUDFLARE_API_TOKEN, or store it: security add-generic-password -U ${keychain[*]} -w"
+export CLOUDFLARE_API_TOKEN
 [[ -z $(git status --porcelain -- .) ]] || fail "commit the changes in site/ first: what goes live is a commit"
 WRANGLER_SEND_METRICS=false wrangler deploy
