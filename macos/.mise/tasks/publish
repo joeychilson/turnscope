@@ -23,7 +23,7 @@ spctl --assess --type open --context context:primary-signature "$dmg" 2>/dev/nul
 
 # The version inside the image, not the one in the source, names the release.
 mount=$(mktemp -d)
-trap 'hdiutil detach -quiet "$mount" 2>/dev/null; rmdir "$mount"' EXIT
+trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true; rmdir "$mount"' EXIT
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg"
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$mount/Turnscope.app/Contents/Info.plist")
 hdiutil detach -quiet "$mount"

@@ -14,6 +14,4 @@ folder) and `AGENTS.md`. Folders share no code.
   and never point it at GitHub's "latest", which every platform shares. Only that platform's `mise run publish`
   moves it, once GitHub serves the file.
 - Releases are tagged `<platform>-v<version>` in one GitHub repository.
-- A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys. The page live
-  there today isn't from this repo: the first deploy, which the first `mise run publish` runs, replaces it with
-  `site/public/`.
+- A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys.
