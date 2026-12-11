@@ -1,40 +1,40 @@
 #!/usr/bin/env bash
-#MISE description="Make a release in build/release: the app Developer ID signed with the hardened runtime, notarized and stapled, inside Turnscope.dmg, itself signed, notarized and stapled. Publishes nothing."
-# Needs DEVELOPER_ID (the signing identity, "Developer ID Application: Name (TEAMID)") and NOTARY_PROFILE (a
-# `xcrun notarytool store-credentials` keychain profile). Apple's notary service gets the app and the image to check;
-# nothing goes anywhere else (`mise run publish` does that).
+#MISE description="Verify, build, sign, notarize, publish macos-v<version> on GitHub, and point turnscope.app/download/macos at it"
 set -euo pipefail
 
 fail() { echo "release: $*" >&2; exit 1; }
-[[ -n "${DEVELOPER_ID:-}" ]] ||
-  fail 'set DEVELOPER_ID to the signing identity, e.g. "Developer ID Application: Name (TEAMID)"'
-[[ -n "${NOTARY_PROFILE:-}" ]] ||
-  fail 'set NOTARY_PROFILE to a notarytool keychain profile (xcrun notarytool store-credentials <name> …)'
-[[ $DEVELOPER_ID == "Developer ID Application:"* ]] ||
-  fail "DEVELOPER_ID must be a Developer ID Application identity, not \"$DEVELOPER_ID\""
-[[ $(security find-identity -v -p codesigning) == *"\"$DEVELOPER_ID\""* ]] ||
-  fail "no valid signing identity \"$DEVELOPER_ID\" in the keychain"
-xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 ||
-  fail "the notary profile \"$NOTARY_PROFILE\" doesn't sign in (xcrun notarytool store-credentials)"
+[[ -z $(git status --porcelain) ]] || fail "commit everything first: a release is a commit"
 
+if [[ -z "${DEVELOPER_ID:-}" ]]; then
+  ids=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p')
+  count=$(grep -c . <<<"$ids" || true)
+  [[ $count -eq 1 ]] || fail "expected 1 Developer ID Application identity in keychain (found $count); set DEVELOPER_ID"
+  DEVELOPER_ID=$ids
+fi
+export DEVELOPER_ID
+NOTARY_PROFILE=${NOTARY_PROFILE:-turnscope}
+
+xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 ||
+  fail "notary profile \"$NOTARY_PROFILE\" doesn't sign in (xcrun notarytool store-credentials)"
+
+mise run verify
 mise run build --release
 app=build/Turnscope.app
 out=build/release
 rm -rf "$out"
 mkdir -p "$out"
-# Only the image is published; the symbols stay here, for this release's crash reports.
+# Keep debug symbols locally for crash reports; only the DMG is published.
 ditto build/Turnscope.app.dSYM "$out/Turnscope.app.dSYM"
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
 bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
+[[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "\"$version\" isn't a release version (no pre-releases)"
 
 codesign --verify --strict --deep "$app"
-# Read once into a variable: `| grep -q` stops reading at its match and, under pipefail, fails on codesign's SIGPIPE.
 signature=$(codesign -dv "$app" 2>&1)
 [[ $signature == *"(runtime)"* ]] || fail "$app isn't signed with the hardened runtime"
 team=$(sed -n 's/^TeamIdentifier=//p' <<<"$signature")
 [[ -n $team && $team != "not set" ]] || fail "$app has no Developer ID team"
 
-# Submits a file, waits for Apple's verdict, and shows the log when it's anything but Accepted.
 notarize() {
   local result id status
   result=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json)
@@ -51,20 +51,53 @@ notarize "$out/Turnscope.zip"
 rm "$out/Turnscope.zip"
 xcrun stapler staple -q "$app"
 
-# The image the updater and people download: the stapled app beside a link to Applications.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/Turnscope.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname Turnscope -srcfolder "$stage" -format UDZO -ov "$out/Turnscope.dmg"
-codesign --sign "$DEVELOPER_ID" --timestamp "$out/Turnscope.dmg"
-notarize "$out/Turnscope.dmg"
-xcrun stapler staple -q "$out/Turnscope.dmg"
+dmg="$out/Turnscope.dmg"
+hdiutil create -quiet -volname Turnscope -srcfolder "$stage" -format UDZO -ov "$dmg"
+codesign --sign "$DEVELOPER_ID" --timestamp "$dmg"
+notarize "$dmg"
+xcrun stapler staple -q "$dmg"
 
-# What the updater will insist on, checked here first.
 requirement="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\" and notarized"
-codesign --verify --strict -R="$requirement" "$out/Turnscope.dmg"
+codesign --verify --strict -R="$requirement" "$dmg"
 codesign --verify --strict --deep -R="$requirement and identifier \"$bundle_id\"" "$app"
-spctl --assess --type open --context context:primary-signature "$out/Turnscope.dmg"
+spctl --assess --type open --context context:primary-signature "$dmg"
 spctl --assess --type execute "$app"
-echo "Release $version ready: $out/Turnscope.dmg (team $team). Nothing was published; mise run publish does that."
+
+git push origin main
+tag="macos-v$version"
+repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+
+if gh release view "$tag" >/dev/null 2>&1; then
+  echo "$tag is already on GitHub."
+else
+  gh release create "$tag" "$dmg" --title "Turnscope $version" --notes "Turnscope $version for macOS." --latest
+fi
+
+url="https://github.com/$repo/releases/download/$tag/Turnscope.dmg"
+status=$(curl -s -o /dev/null -w '%{http_code}' -I "$url")
+[[ $status == 302 ]] || fail "GitHub answers $status for $url; the download stays where it was"
+
+site=../site
+redirects=$site/public/_redirects
+awk -v line="/download/macos $url 302" '
+  $1 == "/download/macos" { if (!done) print line; done = 1; next }
+  { print }
+  END { if (!done) print line }
+' "$redirects" >"$redirects.new"
+mv "$redirects.new" "$redirects"
+if ! git diff --quiet -- "$redirects"; then
+  git commit -q -m "Send Mac downloads and update checks to $tag" -- "$redirects"
+  git push origin main
+fi
+(cd "$site" && mise run release)
+
+for _ in {1..10}; do
+  location=$(curl -sI https://turnscope.app/download/macos | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+  [[ $location == "$url" ]] && { echo "Published $tag; turnscope.app/download/macos points at it."; exit 0; }
+  sleep 3
+done
+fail "deployed, but turnscope.app/download/macos still points at ${location:-nothing}, not $url"

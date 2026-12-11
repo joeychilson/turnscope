@@ -11,7 +11,7 @@ folder) and `AGENTS.md`. Folders share no code.
 
 - `turnscope.app/download/<platform>` (`site/public/_redirects`) is where the page's download goes and where every
   installed copy reads the newest version from: `…/releases/download/<platform>-v<version>/<file>`. Never move it,
-  and never point it at GitHub's "latest", which every platform shares. Only that platform's `mise run publish`
+  and never point it at GitHub's "latest", which every platform shares. Only that platform's `mise run release`
   moves it, once GitHub serves the file.
 - Releases are tagged `<platform>-v<version>` in one GitHub repository.
 - A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys.

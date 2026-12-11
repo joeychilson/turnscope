@@ -43,12 +43,10 @@ mise run build      # build/Turnscope.app
 mise run dev        # run it on a sample state, in a throwaway home
 mise run test-full  # every test, the slow disk-image ones too
 mise run bench      # open latency, key to frame, idle CPU and memory of a release build
-mise run release    # signed, notarized and stapled build/release/Turnscope.dmg (DEVELOPER_ID, NOTARY_PROFILE)
-mise run publish    # that image as GitHub release macos-v<version>, then turnscope.app/download/macos points at it
-                    # (GH_TOKEN, TURNSCOPE_REPO, CLOUDFLARE_API_TOKEN)
+mise run release    # build, sign, notarize, publish macos-v<version> on GitHub and update turnscope.app/download/macos
 ```
 
-`site/` is turnscope.app: `mise run deploy` there puts what's committed live (CLOUDFLARE_API_TOKEN).
+`site/` is turnscope.app: `mise run release` there deploys what's committed to Cloudflare.
 
 ## License
 
