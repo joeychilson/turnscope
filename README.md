@@ -11,8 +11,8 @@ account's limits from its provider, and tells you which ones are in use, running
 in to, and no logins ever leave your Mac except to the provider that issued them.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/panel-dark.png">
-  <img src=".github/panel-light.png" width="380" alt="Turnscope's panel: Claude Max in use at 18% and running out in about 45 minutes, with Google AI, ChatGPT, OpenCode Go and OpenRouter below">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/panel-dark.png">
+  <img src=".github/screenshots/panel-light.png" width="380" alt="Turnscope's panel: Claude Max in use at 18% and running out in about 45 minutes, with Google AI, ChatGPT, OpenCode Go and OpenRouter below">
 </picture>
 
 ## Install
