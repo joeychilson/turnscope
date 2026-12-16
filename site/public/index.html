@@ -3,383 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>Turnscope</title>
-<meta name="description" content="What's left on every AI plan your coding agents use, in the Mac menu bar.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#061235">
+<title>Turnscope · AI usage in your Mac menu bar</title>
+<meta name="description" content="Track usage and reset times for Claude, ChatGPT, Google AI, OpenCode Go and OpenRouter in your Mac’s menu bar. Free and open source.">
 <meta property="og:title" content="Turnscope">
-<meta property="og:description" content="What's left on every AI plan your coding agents use, in the Mac menu bar.">
+<meta property="og:description" content="See what’s left on your AI plans and when you’ll run out, right in your Mac’s menu bar.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://turnscope.app/">
-<meta property="og:image" content="https://turnscope.app/card.png">
+<meta property="og:image" content="https://turnscope.app/card.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Turnscope: see what's left on every AI plan. Its panel hangs from the Mac menu bar, with Claude Max at 18% and running out in about 45 minutes.">
+<meta property="og:image:alt" content="Turnscope. Track your AI usage from your Mac’s menu bar. A radio telescope watches a ringed planet at dusk.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script>document.documentElement.classList.add('js')</script>
-<style>
-:root {
-  --bg: #fff;
-  --text: #1c1c1e;
-  --muted: rgb(0 0 0 / .56);
-  --faint: rgb(0 0 0 / .36);
-  --amber: #bc5900;
-  --red: #cc1e19;
-  /* The panel, in the app's own greys: opacities of black, or of white in the dark. */
-  --panel: #ececec;
-  --p1: rgb(0 0 0 / .68);
-  --p2: rgb(0 0 0 / .58);
-  --p3: rgb(0 0 0 / .44);
-  --bar: rgb(0 0 0 / .48);
-  --lit: rgb(0 0 0 / .052);
-  --pill: rgb(0 0 0 / .07);
-  --hair: rgb(0 0 0 / .09);
-  --track: rgb(0 0 0 / .105);
-  --tick: rgb(0 0 0 / .7);
-  --code: rgb(0 0 0 / .03);
-  --ink: rgb(0 0 0 / .85);
-  --p4: rgb(0 0 0 / .3);
-  --ease-out: cubic-bezier(.16, 1, .3, 1);
-  --glide: cubic-bezier(.32, .72, 0, 1);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121213;
-    --text: #f2f2f3;
-    --muted: rgb(255 255 255 / .6);
-    --faint: rgb(255 255 255 / .38);
-    --amber: #ff9230;
-    --red: #ff4244;
-    --panel: #2c2c2e;
-    --p1: rgb(255 255 255 / .91);
-    --p2: rgb(255 255 255 / .70);
-    --p3: rgb(255 255 255 / .52);
-    --bar: rgb(255 255 255 / .50);
-    --lit: rgb(255 255 255 / .056);
-    --pill: rgb(255 255 255 / .11);
-    --hair: rgb(255 255 255 / .14);
-    --track: rgb(255 255 255 / .105);
-    --tick: rgb(255 255 255 / .7);
-    --code: rgb(255 255 255 / .04);
-    --ink: rgb(255 255 255 / .85);
-    --p4: rgb(255 255 255 / .35);
-  }
-}
-
-* { box-sizing: border-box; }
-html { background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0;
-  font: 16px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-h1, h2, p, figure, pre, ul { margin: 0; }
-ul { padding: 0; list-style: none; }
-code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-a { color: inherit; text-decoration: none; }
-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-a:focus-visible, button:focus-visible { outline: 3px solid color-mix(in srgb, var(--amber) 70%, transparent); outline-offset: 2px; }
-.wrap { max-width: 1040px; margin-inline: auto; padding-inline: 32px; }
-
-/* The page's top is a Mac menu bar: the app and its one menu on the left, Turnscope's status item and the visitor's
-   own clock on the right. The panel hangs from the status item, the way it does on the desktop. */
-.menubar .wrap {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 32px;
-  font-size: 13px;
-  font-weight: 500;
-  user-select: none;
-}
-.menubar a, .clock { padding: 3px 9px; border-radius: 5px; }
-.menubar a { transition: background .12s ease-out; }
-.menubar a:hover { background: var(--pill); }
-.menubar .app { display: flex; align-items: center; gap: 7px; margin-left: -9px; font-weight: 700; }
-.menubar .app svg { width: 14px; height: 14px; fill: currentColor; }
-.menubar .gap { flex: 1; }
-.clock { font-variant-numeric: tabular-nums; white-space: pre; }
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 5px;
-  background: var(--pill);
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  transition: background .15s ease-out;
-}
-.status-pill[aria-expanded="false"] { background: transparent; }
-.status-pill:hover { background: var(--pill); }
-.status-pill span { display: inline-flex; align-items: center; gap: 3px; }
-.status-pill svg { width: 14px; height: 14px; fill: currentColor; }
-.status-pill .low { color: var(--amber); }
-
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  column-gap: 72px;
-  align-items: start;
-}
-.copy { padding-top: 104px; }
-h1 {
-  font-size: clamp(40px, 5.6vw, 62px);
-  line-height: 1.02;
-  font-weight: 650;
-  letter-spacing: -.035em;
-  text-wrap: balance;
-}
-.lead { margin-top: 22px; max-width: 30em; font-size: 19px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
-.get { margin-top: 34px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; font-size: 14px; color: var(--muted); }
-.button {
-  padding: 11px 20px;
-  border-radius: 11px;
-  background: var(--text);
-  color: var(--bg);
-  font-size: 15px;
-  font-weight: 600;
-  transition: opacity .15s ease-out, transform .15s ease-out;
-}
-.button:hover { opacity: .85; }
-.button:active { transform: scale(.97); }
-
-/* The 340-point panel, drawn to the app's own measures. */
-.panel {
-  margin-top: 5px;
-  padding-top: 4px;
-  border-radius: 15px;
-  background: var(--panel);
-  box-shadow: 0 0 0 .5px var(--hair), 0 8px 30px rgb(0 0 0 / .2);
-  color: var(--p2);
-  font-size: 11px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-  user-select: none;
-  transform-origin: top center;
-  transition: opacity .16s ease-out, transform .16s ease-out;
-}
-html:not(.js) :is(.panel, .tool) { display: none; }
-body:has(.status-pill[aria-expanded="false"]) .panel { opacity: 0; transform: translateY(-4px) scale(.985); pointer-events: none; }
-.cap { padding: 10px 16px 3px; font-weight: 600; }
-.item { margin: 0 6px 1px; border-radius: 9px; transition: background .12s ease-out; }
-.item:hover, .item:has(> [aria-expanded="true"]) { background: var(--lit); }
-.item:has(> .row:focus-visible) { outline: 3px solid color-mix(in srgb, var(--amber) 70%, transparent); }
-.row {
-  display: grid;
-  grid-template-columns: 20px 1fr auto;
-  align-content: center;
-  column-gap: 8px;
-  width: 100%;
-  height: 42px;
-  padding: 0 10px;
-  border-radius: 9px;
-  text-align: left;
-}
-.row:focus-visible { outline: none; }
-.row svg { grid-row: span 2; align-self: center; width: 16px; height: 16px; fill: currentColor; }
-.row b { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--p1); white-space: nowrap; }
-.row b small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--p2); }
-.row strong { font-size: 15px; line-height: 16px; font-weight: 600; color: var(--p1); text-align: right; }
-.row span:last-child { text-align: right; }
-.low svg, .low strong, .low span:last-child { color: var(--amber); }
-.out svg, .out strong { color: var(--red); }
-
-.details { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .18s ease-out, opacity .16s ease-out; }
-[aria-expanded="true"] + .details { grid-template-rows: 1fr; opacity: 1; }
-.details-inner { overflow: hidden; }
-.details-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 10px 38px; }
-.lim-top, .lim-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.lim-top { font-size: 12px; line-height: 15px; }
-.lim-top b { font-weight: 500; color: var(--p1); }
-.lim { --tint: var(--bar); }
-.lim.is-low { --tint: var(--amber); }
-.lim.is-out { --tint: var(--red); }
-.lim-top span { color: var(--p2); }
-:is(.is-low, .is-out) .lim-top span, .lim-foot em { color: var(--tint); }
-.lim-bar { position: relative; height: 10px; margin-top: 4px; }
-.lim-bar::before { content: ""; position: absolute; inset: 3px 0; border-radius: 2px; background: var(--track); }
-.lim-bar i { position: absolute; top: 3px; left: 0; height: 4px; min-width: 4px; width: var(--w); border-radius: 2px; background: var(--tint); }
-.lim-bar u { position: absolute; inset: 0 auto; left: calc(var(--t) - .75px); width: 1.5px; background: var(--tick); }
-.lim-foot { margin-top: 2px; font-size: 11px; color: var(--p2); }
-.lim-foot em { font-style: normal; }
-.facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; padding-top: 6px; font-size: 12px; line-height: 14px; }
-.facts dt { color: var(--p3); }
-.facts dd { margin: 0; color: var(--p1); }
-/* The footer: when the newest reading came, then Settings and Quit, drawn as the app draws them but inert here. */
-.foot { display: flex; align-items: center; gap: 2px; margin-top: 4px; padding: 4px 8px 5px 16px; color: var(--p4); }
-.foot > span:first-child { flex: 1; }
-.foot svg { display: block; width: 24px; height: 24px; padding: 4.5px; color: var(--p2); fill: none; stroke: currentColor;
-  stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-
-/* Each section: the words on the left, what they mean on the right. */
-.beat {
-  display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
-  column-gap: 72px;
-  margin-top: 176px;
-  align-items: start;
-}
-h2 { font-size: 24px; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; text-wrap: balance; }
-.words p { margin-top: 12px; color: var(--muted); text-wrap: pretty; }
-.words code { font-size: .88em; color: var(--text); white-space: nowrap; }
-
-/* One 5-hour window as a burn-down: x is minutes, y is the share used. The usage line steps at each reading and turns
-   amber where it falls under the clock's even pace; the last hour's pace, carried on, runs out before the reset. */
-.chart { position: relative; padding-top: 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.plot { position: relative; height: 232px; }
-.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.plot path, .plot line { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
-.plot .base { stroke: var(--hair); }
-.plot .clockline { stroke: var(--faint); stroke-width: 1.25; stroke-dasharray: 2 5; }
-.plot .used { stroke: var(--text); stroke-width: 2; }
-.plot .used.over { stroke: var(--amber); }
-.plot .ahead { stroke: var(--amber); stroke-width: 2; stroke-dasharray: 1 6; }
-.plot .gone { fill: color-mix(in srgb, var(--red) 7%, transparent); }
-.plot .note { position: absolute; white-space: nowrap; line-height: 1; }
-.plot .pace { left: 7%; top: 22%; }
-.plot .now { left: calc(56.667% - 12px); top: calc(82% + 14px); translate: -100%; color: var(--amber); font-weight: 600; }
-.plot .wait { left: 85.8%; top: 12px; translate: -50%; color: var(--red); font-weight: 500; }
-.plot .dot { position: absolute; left: 56.667%; top: 82%; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: var(--amber); }
-.plot .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--amber); opacity: 0; }
-.axis { position: relative; height: 30px; }
-.axis > span { position: absolute; top: 12px; white-space: nowrap; line-height: 1; }
-.axis > :nth-child(2) { left: 56.667%; translate: -50%; color: var(--text); }
-.axis > :nth-child(3) { left: 71.667%; translate: -50%; color: var(--amber); }
-.axis > :last-child { right: 0; }
-
-/* What the limits tool says depends on who asks: each agent's own account comes first. */
-.switch {
-  position: relative;
-  display: inline-flex;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--code);
-  box-shadow: inset 0 0 0 .5px var(--hair);
-}
-.switch button {
-  position: relative;
-  z-index: 1;
-  padding: 5px 12px;
-  border-radius: 7px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 18px;
-  white-space: nowrap;
-  transition: color .16s ease-out;
-}
-.switch button:hover, .switch button[aria-selected="true"] { color: var(--text); }
-.switch .thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  border-radius: 7px;
-  background: var(--bg);
-  box-shadow: 0 0 0 .5px var(--hair), 0 1px 3px rgb(0 0 0 / .1);
-}
-.switch .thumb.glide { transition: translate .28s var(--glide), width .28s var(--glide); }
-.outputs { display: grid; margin-top: 12px; }
-pre {
-  grid-area: 1 / 1;
-  padding: 18px 20px;
-  border-radius: 12px;
-  background: var(--code);
-  box-shadow: inset 0 0 0 .5px var(--hair);
-  color: var(--p1);
-  font-size: 12.5px;
-  line-height: 1.6;
-  white-space: normal;
-}
-pre[hidden] { display: block; visibility: hidden; }
-pre > span { display: block; padding-left: calc(var(--i, 0) * 1ch + 4ch); text-indent: -4ch; }
-pre > .dim { color: var(--muted); }
-pre > .gap { height: 1.5em; }
-pre em { font-style: normal; color: var(--amber); }
-
-/* Where each login goes: to the one host that issued it. */
-.routes { display: grid; grid-template-columns: 16px auto 1fr auto; align-items: center; gap: 18px 12px; padding-top: 4px; font-size: 14px; }
-.routes li { display: contents; }
-.routes svg { width: 16px; height: 16px; fill: var(--muted); }
-.routes i { position: relative; height: 1px; margin: 0 4px; background: var(--hair); }
-.routes i::after { content: ""; position: absolute; top: -2px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--text); opacity: 0; }
-.routes code { font-size: 13px; }
-.routes code, .routes .here { color: var(--text); }
-
-footer { margin-top: 140px; padding-block: 28px 40px; font-size: 14px; color: var(--muted); }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-footer nav { display: flex; gap: 20px; margin-left: auto; }
-footer a:hover { color: var(--text); }
-footer .made a { color: var(--text); font-weight: 600; }
-footer .fine { flex-basis: 100%; font-size: 13px; color: var(--faint); }
-
-/* Motion. The page settles in, then the status item is clicked and its panel drops, as it does on the desktop. The
-   chart, the tool's reply and the routes play once, when they come into view; with JS off they're simply drawn. */
-@media (prefers-reduced-motion: no-preference) {
-  .copy > *, .menubar .wrap { animation: rise .7s var(--ease-out) backwards; }
-  .copy > :nth-child(2) { animation-delay: .07s; }
-  .copy > :nth-child(3) { animation-delay: .14s; }
-  .menubar .wrap { animation-name: appear; }
-  .status-pill { animation: pressed .1s .62s backwards; }
-  .panel { animation: drop .3s .66s cubic-bezier(.2, .9, .3, 1.05) backwards; }
-
-  .js .chart :is(.wipe, .later) { clip-path: inset(-20% 100% -20% -20%); }
-  .js .chart .dot, .js .chart .soon { opacity: 0; }
-  .js .chart.play .wipe { animation: wipe 1.5s cubic-bezier(.35, 0, .25, 1) forwards; }
-  .js .chart.play .later { animation: wipe .5s 1.55s linear forwards; }
-  .js .chart.play .dot { animation: pop .35s 1.45s cubic-bezier(.3, 1.6, .5, 1) forwards; }
-  .js .chart.play .dot::after { animation: ping 2.6s 2.2s ease-out infinite; }
-  .js .chart.play .soon { animation: appear .4s 2s ease-out forwards; }
-
-  .js pre:not(.play) > span { opacity: 0; }
-  .js pre.play > span { animation: line .32s calc(var(--n) * 22ms) var(--ease-out) backwards; }
-  .js .routes:not(.play) :is(code, .here) { color: var(--muted); }
-  .js .routes :is(code, .here) { transition: color .3s calc(var(--n) * 110ms + .55s); }
-  .js .routes.play i::after { animation: travel .65s calc(var(--n) * 110ms) cubic-bezier(.5, 0, .3, 1); }
-}
-@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
-@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
-@keyframes pressed { from { background: transparent; } }
-@keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
-@keyframes wipe { to { clip-path: inset(-20%); } }
-@keyframes pop { from { opacity: 1; scale: 0; } to { opacity: 1; scale: 1; } }
-@keyframes ping { from { opacity: .45; scale: 1; } 60%, to { opacity: 0; scale: 3.2; } }
-@keyframes line { from { opacity: 0; translate: 0 3px; } }
-@keyframes travel { 0% { opacity: 0; left: 0; } 15%, 85% { opacity: 1; } 100% { opacity: 0; left: calc(100% - 5px); } }
-
-@media (max-width: 880px) {
-  .hero, .beat { grid-template-columns: minmax(0, 1fr); }
-  .copy { padding-top: 64px; }
-  .panel { width: min(340px, 100%); margin: 56px auto 0; }
-  .beat { margin-top: 120px; }
-  .beat figure { margin-top: 36px; }
-  footer { margin-top: 96px; }
-}
-@media (max-width: 560px) {
-  .wrap { padding-inline: 20px; }
-  .clock { display: none; }
-  .copy { padding-top: 48px; }
-  .lead { font-size: 17px; }
-  .plot { height: 200px; }
-  .chart, .routes { font-size: 11.5px; }
-  .wide { display: none; }
-  .plot .pace { top: 34%; }
-  .switch button { padding-inline: 8px; font-size: 12.5px; }
-  .routes { column-gap: 10px; }
-}
-</style>
+<link rel="stylesheet" href="site.css">
+<noscript><style>#demo, a[href="#demo"] { display: none; }</style></noscript>
+<script defer src="demo.js"></script>
 </head>
 <body>
+<header class="sky">
+  <div class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <nav class="wrap">
+    <a class="brand" href="/">
+      <svg width="49" height="44" viewBox="0 0 52 46" aria-hidden="true">
+        <defs><clipPath id="disc"><circle cx="26" cy="23" r="20"/></clipPath></defs>
+        <g clip-path="url(#disc)" transform="rotate(-24 26 23)">
+          <path fill="#ff5929" d="M6 33H46V43H6Z"/>
+          <path fill="#ff9235" d="M6 26H46V31H6Z"/>
+          <path fill="#ffca57" d="M6 20H46V24H6Z"/>
+          <path fill="#fff4d9" d="M6 3H46V18H6Z"/>
+        </g>
+        <path fill="#fff4d9" d="M23 20C-6 37 1 40 32 21L33 22C-5 48-13 37 23 20"/>
+        <path fill="#061236" d="M34 2Q33 15 18 17Q33 19 34 33Q36 19 50 17Q36 15 34 2"/>
+        <path fill="#fff4d9" d="M34 6Q34 17 23 17Q34 18 34 28Q35 18 45 17Q35 17 34 6"/>
+      </svg>
+      Turnscope
+    </a>
+    <a href="#demo">Live demo</a>
+    <a href="#faq">FAQ</a>
+    <a class="github" aria-label="GitHub" href="https://github.com/joeychilson/turnscope">
+      <svg width="21" height="21" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38l-.01-1.49c-2.23.48-2.7-.95-2.7-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4.01 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.74.54 1.49l-.01 2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </nav>
+  <div class="wrap intro">
+    <h1><img width="733" height="137" src="turnscope.svg" alt="Turnscope"></h1>
+    <p class="lead">See what’s left on your AI plans and when you’ll run out, right in your Mac’s menu bar.</p>
+    <a class="button" href="/download/macos">
+      <svg width="22" height="25" viewBox="0 0 22 25" fill="currentColor" aria-hidden="true">
+        <path d="M16.2.5c.2 1.5-.5 3.1-1.4 4.1-1 1.1-2.4 1.9-3.9 1.8-.2-1.4.5-3 1.4-4C13.2 1.4 14.8.6 16.2.5ZM21.1 18c-.3 1-.8 2.1-1.5 3.2-1 1.5-2.1 3.2-3.8 3.2-1.5 0-2.2-1-4.2-1s-2.8 1-4.2 1c-1.6 0-2.9-1.8-4-3.4C1.1 17.7-.7 12.3 1.6 9c1.1-1.7 3-2.6 5-2.6 1.6 0 3.2 1 4.5 1 1.1 0 3.1-1.2 5-1.1 2 .1 3.6.9 4.7 2.4-4.4 2.8-3.4 7.8.3 9.3Z"/>
+      </svg>
+      Download for Mac
+    </a>
+    <p class="system">Free &amp; open source <span>·</span> macOS 26+</p>
+  </div>
+  <div class="scene">
+    <img src="observatory.webp" fetchpriority="high" alt="" width="1774" height="887">
+    <button class="dish" aria-label="Call the satellite" hidden></button>
+    <i class="beacon" aria-hidden="true"></i>
+    <i class="flyby" aria-hidden="true"></i>
+  </div>
+</header>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="turnscope" viewBox="2 2.25 20 20"><rect x="2" y="3" width="20" height="5.2" rx="2.6" opacity=".3"/><rect x="2" y="3" width="13.5" height="5.2" rx="2.6"/><rect x="9.4" y="4" width="5.2" height="17.5" rx="2.6"/></symbol>
 <symbol id="claude" viewBox="0 0 24 24"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill-rule="evenodd"/></symbol>
@@ -390,354 +76,93 @@ footer .fine { flex-basis: 100%; font-size: 13px; color: var(--faint); }
 <symbol id="gear" viewBox="0 0 16 16"><path d="M6.9 3L7 1.4A6.6 6.6 0 0 1 8.9 1.4L9.1 3A5.1 5.1 0 0 1 10.7 3.7L11.9 2.7A6.6 6.6 0 0 1 13.2 4L12.3 5.2A5.1 5.1 0 0 1 12.9 6.9L14.5 7A6.6 6.6 0 0 1 14.5 8.9L12.9 9.1A5.1 5.1 0 0 1 12.3 10.7L13.2 11.9A6.6 6.6 0 0 1 11.9 13.2L10.7 12.3A5.1 5.1 0 0 1 9.1 12.9L8.9 14.5A6.6 6.6 0 0 1 7 14.5L6.9 12.9A5.1 5.1 0 0 1 5.2 12.3L4 13.2A6.6 6.6 0 0 1 2.7 11.9L3.7 10.7A5.1 5.1 0 0 1 3 9.1L1.4 8.9A6.6 6.6 0 0 1 1.4 7L3 6.9A5.1 5.1 0 0 1 3.7 5.2L2.7 4A6.6 6.6 0 0 1 4 2.7L5.2 3.7A5.1 5.1 0 0 1 6.9 3.0Z"/><circle cx="8" cy="8" r="2.2"/></symbol>
 <symbol id="power" viewBox="0 0 16 16"><path d="M8 1.8V7.4"/><path d="M4.4 3.9A5.6 5.6 0 1 0 11.6 3.9"/></symbol>
 </svg>
-<header class="menubar">
-  <div class="wrap">
-    <a class="app" href="/"><svg aria-hidden="true"><use href="#turnscope"/></svg>Turnscope</a>
-    <a href="https://github.com/joeychilson/turnscope">GitHub</a>
-    <span class="gap"></span>
-    <button class="status-pill" type="button" aria-expanded="true" aria-controls="panel" aria-label="Turnscope panel" title="Claude Max: 18% left (5-hour), running low&#10;Google AI Pro: 70% left (Gemini weekly)">
-      <span class="low"><svg aria-hidden="true"><use href="#claude"/></svg>18%</span>
-      <span><svg aria-hidden="true"><use href="#google-ai"/></svg>70%</span>
-    </button>
-    <time class="clock" data-live="menubar">Thu Dec 10  11:00 AM</time>
-  </div>
-</header>
-
 <main class="wrap">
-  <section class="hero">
-    <div class="copy">
-      <h1>See what's left on every AI plan.</h1>
-      <p class="lead">Turnscope puts the subscriptions your coding agents use in your Mac's menu bar, and shows when
-        you'll run out.</p>
-      <p class="get"><a class="button" href="/download/macos">Download for Mac</a>Requires macOS 26</p>
+  <section id="demo" aria-labelledby="demo-title">
+    <div class="forecast">
+      <p class="label">Live demo</p>
+      <h2 id="demo-title">Will it last?</h2>
+      <p>Claude Max has 18% left and 2h 10m until reset. Change the pace to see when you’d run out, or open any account in the sample menu bar.</p>
+      <figure class="chart" aria-hidden="true">
+        <div class="plot">
+          <svg preserveAspectRatio="none">
+            <rect class="wait"/>
+            <path class="history"/>
+            <path class="prediction"/>
+          </svg>
+          <span class="current"></span>
+          <span class="result"></span>
+        </div>
+        <div class="axis"><span>1h ago</span><span>Now</span><span>Reset</span></div>
+      </figure>
+      <label for="pace">Claude’s pace <span id="rate"></span></label>
+      <input id="pace" type="range" min="3" max="45" value="24">
+      <output for="pace" class="sr"></output>
     </div>
-    <div class="panel" id="panel" role="region" aria-label="Interactive preview of Turnscope's panel"></div>
-  </section>
-
-  <section class="beat">
-    <div class="words">
-      <h2>Faster than the clock.</h2>
-      <p>18% is plenty with ten minutes to go. Not with two hours.</p>
-      <p>Turnscope follows the last hour of use and tells you when you'll run out before the reset.</p>
-    </div>
-    <figure class="chart" role="img" aria-label="Claude Max's 5-hour window: 18% left with 43% of the time left. At the last hour's pace it runs out in about 45 minutes, 1 hour 25 minutes before it resets.">
-      <div class="plot" aria-hidden="true">
-        <svg viewBox="0 0 300 100" preserveAspectRatio="none">
-          <clipPath id="under-clock"><path d="M0 0L300 100H0Z"/></clipPath>
-          <rect class="gone soon" x="215" y="0" width="85" height="100"/>
-          <line class="base" x1="0" y1="100" x2="300" y2="100"/>
-          <line class="clockline" x1="0" y1="0" x2="300" y2="100"/>
-          <g class="wipe">
-            <path class="used" d="M0 0H10V1H15V3H20V4H25V6H30V7H35V9H40V10H45V11H50V13H55V14H60V15H75V17H80V20H85V25H90V31H95V37H100V44H105V51H110V58H115V61H120V63H125V64H130V67H135V69H140V70H145V72H150V75H155V76H160V78H165V81H170V82"/>
-            <path class="used over" clip-path="url(#under-clock)" d="M0 0H10V1H15V3H20V4H25V6H30V7H35V9H40V10H45V11H50V13H55V14H60V15H75V17H80V20H85V25H90V31H95V37H100V44H105V51H110V58H115V61H120V63H125V64H130V67H135V69H140V70H145V72H150V75H155V76H160V78H165V81H170V82"/>
-          </g>
-          <path class="ahead later" d="M170 82L215 100"/>
-        </svg>
-        <span class="note pace">The clock</span>
-        <span class="note now soon">18% left</span>
-        <span class="note wait soon">Out for <span data-live="outFor">1h 25m</span></span>
-        <span class="dot"></span>
+    <div class="desktop">
+      <div class="menubar">
+        <svg aria-hidden="true"><use href="#turnscope"/></svg>
+        <button class="status-pill" type="button" aria-expanded="true" aria-controls="panel" aria-label="Toggle Turnscope panel">
+          <span><svg aria-hidden="true"><use href="#claude"/></svg>18%</span>
+          <span><svg aria-hidden="true"><use href="#google-ai"/></svg>70%</span>
+        </button>
+        <time class="clock"></time>
       </div>
-      <div class="axis" aria-hidden="true">
-        <span data-live="windowStart">8:10 AM</span>
-        <span>Now</span>
-        <span class="soon"><span class="wide">Out </span>~<span data-live="runsOut">11:45 AM</span></span>
-        <span><span class="wide">Resets </span><span data-live="resets">1:10 PM</span></span>
-      </div>
-    </figure>
+      <div id="panel" class="panel" role="region" aria-label="Sample accounts"></div>
+    </div>
   </section>
 
-  <section class="beat">
-    <div class="words">
-      <h2>Your agents can check too.</h2>
-      <p>One switch per agent adds a read-only MCP tool to Claude Code, Codex, OpenCode, Pi and Antigravity, so they
-        can check before long work.</p>
-      <p>In a terminal: <code>turnscope</code>, or <code>turnscope --json</code> for scripts.</p>
+  <section id="faq" aria-labelledby="faq-title">
+    <div class="orbit">
+      <img src="satellite.webp" width="900" height="600" alt="" loading="lazy">
     </div>
-    <figure class="tool">
-      <div class="switch" role="tablist" aria-label="Agent asking"><span class="thumb" aria-hidden="true"></span></div>
-      <div class="outputs"></div>
-    </figure>
-  </section>
-
-  <section class="beat">
-    <div class="words">
-      <h2>Already signed in.</h2>
-      <p>It uses the logins your agents already have. Tokens only ever go to the provider that issued them.</p>
+    <div class="questions">
+      <h2 id="faq-title">FAQ</h2>
+      <details>
+        <summary>Which plans can I track?</summary>
+        <p>Claude, ChatGPT, Google AI, OpenCode Go and OpenRouter. Turnscope finds the accounts you use in Claude Code, Codex, Antigravity, OpenCode and Pi. If you use two accounts with the same provider, you can name them to tell them apart.</p>
+      </details>
+      <details>
+        <summary>How does Turnscope know when I’ll run out?</summary>
+        <p>It checks how much you’ve used in the last hour. If you’re on track to hit a limit before it resets, you’ll see an estimate in the menu bar panel. For longer limits like weekly plans, it can also use your average pace since the last reset.</p>
+        <p>Open an account to see each limit. The bar shows how much you have left. The little tick marks how much time is left.</p>
+      </details>
+      <details>
+        <summary>Where do my logins go?</summary>
+        <p>There’s no Turnscope account. The app uses your existing logins, and each token only goes to the provider that issued it.</p>
+        <ul class="routes">
+          <li><svg aria-hidden="true"><use href="#claude"/></svg><span>Claude Max</span><i aria-hidden="true"></i><code>api.anthropic.com</code></li>
+          <li><svg aria-hidden="true"><use href="#chatgpt"/></svg><span>ChatGPT Plus</span><i aria-hidden="true"></i><code>chatgpt.com</code></li>
+          <li><svg aria-hidden="true"><use href="#google-ai"/></svg><span>Google AI Pro</span><i aria-hidden="true"></i><span class="here">Antigravity, on this Mac</span></li>
+          <li><svg aria-hidden="true"><use href="#opencode"/></svg><span>OpenCode Go</span><i aria-hidden="true"></i><code>opencode.ai</code></li>
+          <li><svg aria-hidden="true"><use href="#openrouter"/></svg><span>OpenRouter</span><i aria-hidden="true"></i><code>openrouter.ai</code></li>
+        </ul>
+      </details>
+      <details>
+        <summary>Can my coding agent check before a big job?</summary>
+        <p>Yes. In <b>Settings → Agents</b>, turn on the read-only <code>limits</code> tool for any agent that needs it. Here’s what the agent gets back over MCP using the demo accounts.</p>
+        <div class="tool" hidden>
+          <label>Sample reply for <select id="agent"></select></label>
+          <pre tabindex="0"></pre>
+        </div>
+      </details>
+      <details>
+        <summary>Can I use it in the terminal?</summary>
+        <p>Click Install in <b>Settings → Agents</b>. Run <code>turnscope</code> to see all your accounts or <code>turnscope --json</code> to use the data in a script.</p>
+      </details>
+      <details>
+        <summary>How do I install it?</summary>
+        <p>On macOS 26 or later, <a href="/download/macos">download Turnscope</a>, open the disk image and drag Turnscope into Applications. Open it once and look in the menu bar. It keeps itself up to date.</p>
+      </details>
     </div>
-    <figure>
-      <ul class="routes">
-        <li style="--n:0"><svg aria-hidden="true"><use href="#claude"/></svg><span>Claude Max</span><i aria-hidden="true"></i><code>api.anthropic.com</code></li>
-        <li style="--n:1"><svg aria-hidden="true"><use href="#chatgpt"/></svg><span>ChatGPT Plus</span><i aria-hidden="true"></i><code>chatgpt.com</code></li>
-        <li style="--n:2"><svg aria-hidden="true"><use href="#google-ai"/></svg><span>Google AI Pro</span><i aria-hidden="true"></i><span class="here">Antigravity, on this Mac</span></li>
-        <li style="--n:3"><svg aria-hidden="true"><use href="#opencode"/></svg><span>OpenCode Go</span><i aria-hidden="true"></i><code>opencode.ai</code></li>
-        <li style="--n:4"><svg aria-hidden="true"><use href="#openrouter"/></svg><span>OpenRouter</span><i aria-hidden="true"></i><code>openrouter.ai</code></li>
-      </ul>
-    </figure>
   </section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <span class="made">Made by <a href="https://joeychilson.com">Joey Chilson</a></span>
-    <nav>
-      <a href="https://github.com/joeychilson/turnscope">Source</a>
-      <a href="https://github.com/joeychilson/turnscope/blob/main/LICENSE">License</a>
-    </nav>
-    <p class="fine">Not made by, or connected to, Anthropic, OpenAI, Google, OpenCode or OpenRouter.</p>
-  </div>
+<footer class="wrap">
+  <span>Made by <a href="https://joeychilson.com">Joey Chilson</a></span>
+  <nav>
+    <a href="https://github.com/joeychilson/turnscope">Source</a>
+    <a href="https://github.com/joeychilson/turnscope/blob/main/LICENSE">License</a>
+  </nav>
+  <p>Independent of Anthropic, OpenAI, Google, OpenCode and OpenRouter.</p>
 </footer>
-
-<script>
-// One sample afternoon, set on the visitor's own clock: every time on the page is minutes from when it opened, and
-// everything said about it is worded the way the app words it (Rules/Wording.swift).
-const MIN = 60e3, DAY = 1440, WEEK = 7 * DAY;
-const opened = Date.now();
-const at = (minutes) => new Date(opened + minutes * MIN);
-let now = new Date(opened);
-const ahead = (date) => (date - now) / MIN;
-
-const format = (options) => new Intl.DateTimeFormat(undefined, options);
-const hourOnly = format({ hour: 'numeric' }), hourMinute = format({ hour: 'numeric', minute: '2-digit' });
-const weekday = format({ weekday: 'short' }), monthDay = format({ month: 'short', day: 'numeric' });
-// "11 AM" for 11:00, except where the hour alone is a bare number that would read as a date.
-const dropsWholeMinutes = !/^\d+$/.test(hourOnly.format(new Date(2026, 0, 1, 23)));
-const clock = (d) => (dropsWholeMinutes && d.getMinutes() === 0 ? hourOnly : hourMinute).format(d);
-const dayClock = (d) => `${weekday.format(d)} ${clock(d)}`;
-const clockish = (d) => ahead(d) < DAY ? clock(d) : ahead(d) < 6 * DAY ? dayClock(d) : monthDay.format(d);
-const when = (d) => ahead(d) < DAY ? `in ${span(ahead(d))}` : clockish(d);
-const moment = (d) => `${clockish(d)} (in ${span(ahead(d))})`;
-const list = (items) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-const usd = (n) => `$${n.toFixed(2)}`;
-const runsOutIn = (l) => `Runs out in ~${span(ahead(l.runsOut))}`;
-const runsOutAt = (l) => `~${clock(l.runsOut)} (in ~${span(ahead(l.runsOut))})`;
-const sessions = (n) => n === 1 ? '1 session' : `${n} sessions`;
-const asOf = () => `${format({ month: 'short', day: 'numeric', year: 'numeric' }).format(now)} at ${hourMinute.format(now)}`;
-function age(ms) {
-  const minutes = Math.floor(ms / MIN);
-  return minutes < 1 ? 'just now' : minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`;
-}
-function span(minutes) {
-  minutes = Math.max(Math.ceil(minutes), 1);
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < DAY) return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
-  return `${Math.max(Math.round(minutes / DAY), 1)}d`;
-}
-
-const accounts = [
-  { section: 'In use', title: 'Claude Max', icon: 'claude', agents: ['Claude Code'], sessions: 3, limits: [
-    { name: '5-hour', left: 18, window: 300, resets: at(130), runsOut: at(45) },
-    { name: 'Weekly', left: 46, window: WEEK, resets: at(.52 * WEEK), overPace: true },
-    { name: 'Extra usage', money: 8.2, of: 50 },
-  ] },
-  { section: 'In use', title: 'Google AI Pro', icon: 'google-ai', agents: ['Antigravity'], sessions: 1, limits: [
-    { name: 'Gemini weekly', left: 70, window: WEEK, resets: at(.57 * WEEK) },
-    { name: 'Gemini 5-hour', left: 88, window: 300, resets: at(180) },
-  ] },
-  { section: 'Ready', title: 'ChatGPT Plus', icon: 'chatgpt', agents: ['Codex'], headline: 1, limits: [
-    { name: '5-hour', left: 100, window: 300, resets: at(300) },
-    { name: 'Weekly', left: 81, window: WEEK, resets: at(.43 * WEEK) },
-  ] },
-  { section: 'Ready', title: 'OpenCode Go', icon: 'opencode', agents: ['OpenCode', 'Pi'], headline: 1, limits: [
-    { name: 'Weekly', left: 84, window: WEEK, resets: at(.29 * WEEK) },
-    { name: 'Monthly', left: 69, window: 30 * DAY, resets: at(.13 * 30 * DAY) },
-  ] },
-  { section: 'Ready', title: 'OpenRouter', icon: 'openrouter', agents: ['OpenCode'], headline: 1, limits: [
-    { name: 'Credits', money: 12.4, of: 20 },
-    { name: 'Key limit', money: 30, of: 50, resets: at(9 * DAY) },
-  ] },
-  { section: 'Out', title: 'ChatGPT Pro', who: 'Side project', icon: 'chatgpt', savedIn: ['OpenCode'], limits: [
-    { name: 'Weekly', left: 0, window: WEEK, resets: at(.55 * WEEK) },
-    { name: 'Credits', credits: 250 },
-  ] },
-];
-const agents = ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'Antigravity'];
-
-const headline = (a) => a.limits[a.headline ?? 0];
-const isOut = (a) => headline(a).left === 0;
-const isLow = (a) => a.limits.some((l) => l.runsOut);
-const amount = (l) => l.money != null ? usd(l.money) : l.credits != null ? `${l.credits} credits` : `${l.left}%`;
-const left = (l) => l.of ? `${usd(l.money)} of ${usd(l.of)}` : `${amount(l)} left`;
-const remaining = (l) => left(l).endsWith(' left') ? left(l) : `${left(l)} left`;
-const share = (l) => l.of ? l.money / l.of : l.credits != null ? 1 : l.left / 100;
-const timeShare = (l) => l.window && l.resets ? Math.min(Math.max(ahead(l.resets) / l.window, 0), 1) : null;
-const resetDate = (l) => l.left === 100 ? null : l.resets;
-const name = (a) => a.who ? `${a.title} (${a.who})` : a.title;
-
-// Text that changes with the clock is a function, kept here by index and run again on every minute.
-let lives = 0;
-const say = (fn) => {
-  live[++lives] = fn;
-  return `<span data-live="${lives}">${fn()}</span>`;
-};
-const live = {
-  menubar: () => `${weekday.format(now)} ${monthDay.format(now)}  ${hourMinute.format(now)}`,
-  windowStart: () => clock(at(-170)),
-  runsOut: () => clock(at(45)),
-  resets: () => clock(at(130)),
-  outFor: () => span(85),
-};
-function tick() {
-  now = new Date();
-  for (const el of document.querySelectorAll('[data-live]')) {
-    el.textContent = live[el.dataset.live]();
-  }
-}
-
-// The panel.
-function countdown(a) {
-  const h = headline(a);
-  if (isOut(a)) return say(() => `Back in ${span(ahead(h.resets))}`);
-  if (h.runsOut) return say(() => runsOutIn(h));
-  return resetDate(h) ? say(() => `Resets in ${span(ahead(h.resets))}`) : '';
-}
-function limit(l) {
-  const kind = l.left === 0 ? ' is-out' : l.runsOut ? ' is-low' : '';
-  const mark = timeShare(l) != null && l.left < 100 ? `<u style="--t:${(timeShare(l) * 100).toFixed(1)}%"></u>` : '';
-  const reset = resetDate(l) ? say(() => `${l.left === 0 ? 'Back' : 'Resets'} ${when(l.resets)}`) : '';
-  const pace = l.runsOut ? `<em>${say(() => runsOutIn(l))}</em>` : l.overPace ? '<span>Over pace</span>' : '';
-  return `<div class="lim${kind}"><div class="lim-top"><b>${l.name}</b><span>${left(l)}</span></div>`
-    + `<div class="lim-bar"><i style="--w:${(share(l) * 100).toFixed(1)}%"></i>${mark}</div>`
-    + (reset || pace ? `<div class="lim-foot">${reset || '<span></span>'}${pace}</div>` : '') + '</div>';
-}
-function panel() {
-  let html = '', section;
-  for (const a of accounts) {
-    if (a.section !== section) html += `<div class="cap">${section = a.section}</div>`;
-    const h = headline(a);
-    const signedIn = a.agents ? list(a.agents) : `Saved in ${list(a.savedIn)}, not active`;
-    html += `<div class="item"><button class="row${isOut(a) ? ' out' : isLow(a) ? ' low' : ''}" type="button" aria-expanded="false">`
-      + `<svg aria-hidden="true"><use href="#${a.icon}"/></svg><b>${a.title}${a.who ? `<small>${a.who}</small>` : ''}</b>`
-      + `<strong>${amount(h)}</strong><span>${h.name}</span><span>${countdown(a)}</span></button>`
-      + `<div class="details"><div class="details-inner"><div class="details-body">${a.limits.map(limit).join('')}`
-      + `<dl class="facts"><dt>Signed in</dt><dd>${signedIn}</dd>${a.sessions ? `<dt>Running</dt><dd>${sessions(a.sessions)}</dd>` : ''}</dl>`
-      + '</div></div></div></div>';
-  }
-  return html + `<div class="foot"><span>${say(() => `Updated ${age(now - opened)}`)}</span>`
-    + '<span title="Settings"><svg aria-hidden="true"><use href="#gear"/></svg></span>'
-    + '<span title="Quit Turnscope"><svg aria-hidden="true"><use href="#power"/></svg></span></div>';
-}
-
-// The limits tool's reply to one agent: its own accounts in full, then a line for each of the others.
-function sentence(l) {
-  let text = `${l.name}: ${remaining(l)}`;
-  if (timeShare(l) != null && l.left < 100) text += ` with ${Math.round(timeShare(l) * 100)}% of the time left`;
-  text += '.';
-  if (resetDate(l)) text += ` ${l.left === 0 ? 'Back' : 'Resets'} ${moment(l.resets)}.`;
-  if (l.runsOut) text += ` At this pace it runs out ${runsOutAt(l)}.`;
-  else if (l.overPace) text += ' Going faster than the clock.';
-  return text;
-}
-function whereSignedIn(a) {
-  if (!a.agents) return `Saved in ${list(a.savedIn)}, not active.`;
-  return `Signed in to ${list(a.agents)}.${a.sessions ? ` ${sessions(a.sessions)} running.` : ''}`;
-}
-function oneLine(a) {
-  const h = headline(a), facts = [];
-  if (isOut(a)) facts.push(`out, back ${moment(h.resets)}`);
-  else {
-    facts.push(a.section === 'In use' ? 'in use' : 'ready');
-    if (isLow(a)) facts.push('running low');
-    facts.push(`${remaining(h)} (${h.name})`);
-    if (h.runsOut) facts.push(`runs out ${runsOutAt(h)}`);
-    else if (resetDate(h)) facts.push(`resets ${clockish(h.resets)}`);
-  }
-  return `${name(a)}: ${facts.join(', ')}. ${whereSignedIn(a)}`;
-}
-function reply(agent) {
-  const mine = accounts.filter((a) => a.agents?.includes(agent)), others = accounts.filter((a) => !mine.includes(a));
-  const lines = [[0, `Your account${mine.length > 1 ? 's' : ''} in ${agent}`, 'dim']];
-  for (const a of mine) {
-    lines.push([2, name(a) + (isLow(a) ? ', <em>running low</em>' : '')]);
-    for (const l of a.limits) lines.push([4, say(() => sentence(l))]);
-    lines.push([4, whereSignedIn(a)]);
-  }
-  lines.push([0, '', 'gap'], [0, 'Other accounts', 'dim']);
-  for (const a of others) lines.push([2, say(() => oneLine(a))]);
-  lines.push([0, '', 'gap'], [0, say(() => `As of ${asOf()}. Newest reading ${age(now - opened)}.`), 'dim'],
-    [0, 'For scripts and background monitoring, run `turnscope --json`.', 'dim']);
-  return lines.map(([i, text, kind], n) => `<span style="--i:${i};--n:${n}"${kind ? ` class="${kind}"` : ''}>${text}</span>`).join('');
-}
-
-// Building it.
-const pill = document.querySelector('.status-pill');
-const panelEl = document.getElementById('panel');
-panelEl.innerHTML = panel();
-
-const switcher = document.querySelector('.switch');
-const thumb = switcher.querySelector('.thumb');
-const outputs = document.querySelector('.outputs');
-switcher.insertAdjacentHTML('beforeend', agents.map((agent, i) =>
-  `<button type="button" role="tab" id="tab-${i}" aria-controls="reply-${i}" aria-selected="${i === 0}" tabindex="${i ? -1 : 0}">${agent}</button>`).join(''));
-outputs.innerHTML = agents.map((agent, i) =>
-  `<pre id="reply-${i}" role="tabpanel" aria-labelledby="tab-${i}"${i ? ' hidden' : ''}>${reply(agent)}</pre>`).join('');
-const tabs = [...switcher.querySelectorAll('[role="tab"]')];
-const replies = [...outputs.children];
-tick();
-
-// The panel: the status item opens and closes it; a row opens its details, one at a time.
-const flip = (el, open = el.getAttribute('aria-expanded') !== 'true') => el.setAttribute('aria-expanded', String(open));
-pill.addEventListener('click', () => flip(pill));
-function expand(row) {
-  for (const other of panelEl.querySelectorAll('.row')) flip(other, other === row && other.getAttribute('aria-expanded') !== 'true');
-}
-panelEl.addEventListener('click', (e) => { const row = e.target.closest('.row'); if (row) expand(row); });
-panelEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') expand(null); });
-
-// The agent switch: the thumb glides to the chosen agent and its reply streams in.
-function placeThumb(tab) {
-  thumb.style.width = `${tab.offsetWidth}px`;
-  thumb.style.translate = `${tab.offsetLeft}px 0`;
-}
-function choose(index, focus) {
-  tabs.forEach((tab, i) => {
-    tab.setAttribute('aria-selected', String(i === index));
-    tab.tabIndex = i === index ? 0 : -1;
-    replies[i].hidden = i !== index;
-    replies[i].classList.toggle('play', i === index);
-  });
-  thumb.classList.add('glide');
-  placeThumb(tabs[index]);
-  if (focus) tabs[index].focus();
-  tabs[index].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-tabs.forEach((tab, i) => tab.addEventListener('click', () => choose(i)));
-switcher.addEventListener('keydown', (e) => {
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-  if (!step) return;
-  const current = tabs.findIndex((tab) => tab.tabIndex === 0);
-  choose((current + step + tabs.length) % tabs.length, true);
-});
-placeThumb(tabs[0]);
-
-// Like the app, the panel opens centered under its status item, when the layout has it hanging from the bar.
-const hangs = matchMedia('(min-width: 881px)');
-function hang() {
-  panelEl.style.translate = '';
-  if (!hangs.matches) return;
-  const item = pill.getBoundingClientRect(), box = panelEl.getBoundingClientRect();
-  panelEl.style.translate = `${item.left + item.width / 2 - box.left - box.width / 2}px 0`;
-}
-hang();
-addEventListener('resize', () => {
-  placeThumb(tabs.find((tab) => tab.tabIndex === 0));
-  hang();
-});
-
-// Each figure plays once, when most of it is in view.
-const seen = new IntersectionObserver((entries) => {
-  for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
-    entry.target.classList.add('play');
-    seen.unobserve(entry.target);
-  }
-}, { threshold: .4 });
-for (const el of [document.querySelector('.chart'), replies[0], document.querySelector('.routes')]) seen.observe(el);
-
-// The clock moves on at each minute, and catches up when the tab comes back.
-const minute = () => { tick(); hang(); };
-setTimeout(() => { minute(); setInterval(minute, MIN); }, MIN - (Date.now() % MIN) + 50);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) minute(); });
-</script>
 </body>
 </html>
