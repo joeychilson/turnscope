@@ -209,7 +209,6 @@ function showReply() {
   }
   reply.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><p><span class="sr">${agent} says </span>${answer}</p>`;
 }
-exchange.hidden = false;
 channels.addEventListener('change', () => {
   showReply();
   if (!reducedMotion.matches) {
