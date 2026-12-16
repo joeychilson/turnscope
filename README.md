@@ -46,7 +46,7 @@ mise run bench      # open latency, key to frame, idle CPU and memory of a relea
 mise run release    # build, sign, notarize, publish macos-v<version> on GitHub and update turnscope.app/download/macos
 ```
 
-`site/` is turnscope.app: `mise run release` there deploys what's committed to Cloudflare.
+`site/` is turnscope.app: `mise run release` there deploys what's committed to Railway.
 
 ## License
 

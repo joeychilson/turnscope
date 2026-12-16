@@ -5,7 +5,7 @@ folder) and `AGENTS.md`. Folders share no code.
 
 - `macos/`: the Mac app, which is also the `turnscope` command and the MCP limits tool. Read `macos/AGENTS.md` before
   building or running it: without `TURNSCOPE_HOME` it works on the real logins, state file and agent configs.
-- `site/`: turnscope.app, static files on Cloudflare.
+- `site/`: turnscope.app, static files on Railway.
 
 ## Contracts
 
@@ -15,3 +15,5 @@ folder) and `AGENTS.md`. Folders share no code.
   moves it, once GitHub serves the file.
 - Releases are tagged `<platform>-v<version>` in one GitHub repository.
 - A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys.
+- DNS stays on Cloudflare, and the turnscope.app record is DNS only: proxied, Cloudflare would keep old files for a year,
+  because Railway sends `s-maxage`.

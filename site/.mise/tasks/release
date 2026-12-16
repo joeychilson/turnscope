@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-#MISE description="Deploy committed public/ to turnscope.app on Cloudflare"
+#MISE description="Deploy committed public/ to turnscope.app on Railway"
 set -euo pipefail
 
 [[ -z $(git status --porcelain -- .) ]] || { echo "release: commit the changes in site/ first" >&2; exit 1; }
-WRANGLER_SEND_METRICS=false wrangler deploy
+# Without --ci, a script's `railway up` exits 0 before the build has run, even one that fails.
+railway up --website --project 8bf7d4a0-479c-4f07-b6db-48b71384d593 --service turnscope \
+  --environment production --ci --message "$(git rev-parse --short HEAD)"
