@@ -190,5 +190,16 @@
     <p>Independent of Anthropic, OpenAI, Google, OpenCode and OpenRouter.</p>
   </div>
 </footer>
+<script>
+// Cloudflare can't add its counter or filter by country here: the domain's DNS record skips its proxy.
+// So it loads from the page, only on the live site, and not for European time zones.
+if (location.hostname === 'turnscope.app' && !/^(Europe|Arctic|Atlantic)\/|Nicosia|Famagusta|Ceuta/.test(Intl.DateTimeFormat().resolvedOptions().timeZone)) {
+  const counter = document.createElement('script');
+  counter.type = 'module';
+  counter.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  counter.dataset.cfBeacon = '{"token":"e3f4598143d94694a1ce600b46022090"}';
+  document.body.append(counter);
+}
+</script>
 </body>
 </html>
