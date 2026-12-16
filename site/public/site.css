@@ -436,20 +436,11 @@ h2 {
 
 /* Questions */
 #faq { align-items: start; }
-.orbit {
-  position: relative;
+.satellite {
+  width: 100%;
+  height: auto;
   margin-top: 17%;
   background: radial-gradient(ellipse, #16357488, transparent 70%);
-}
-.orbit img { display: block; width: 100%; height: auto; }
-.orbit::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 11% -6%;
-  border: 1px solid #8ba4da3d;
-  border-radius: 50%;
-  rotate: -25deg;
 }
 .questions h2 { margin-bottom: 30px; }
 .questions details { border-bottom: 1px solid #bacaff33; }
@@ -525,7 +516,7 @@ footer p { width: 100%; font-size: 13px; }
 @media (max-width: 880px) {
   main.wrap, footer.wrap { max-width: 530px; width: 88%; }
   main section { grid-template-columns: 100%; row-gap: 40px; scroll-margin-top: 36px; }
-  .orbit { width: 61%; margin: 0 auto; }
+  .satellite { width: 61%; margin: 0 auto; }
   footer { padding-top: 80px; }
 }
 @media (max-width: 410px) {
