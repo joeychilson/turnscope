@@ -4,7 +4,7 @@ dish.addEventListener('click', () => dish.parentElement.classList.add('calling')
 document.querySelector('.flyby').addEventListener('animationend', () => dish.parentElement.classList.remove('calling'));
 
 // A snapshot on the visitor's clock. Scrubbing changes the last hour of sample readings
-// while the reset and the present stay put, so the panel, plot and MCP reply agree.
+// while the reset and the present stay put, so all three demos agree.
 const MIN = 60e3, DAY = 1440, WEEK = 7 * DAY;
 const now = new Date();
 const at = (minutes) => new Date(now.getTime() + minutes * MIN);
@@ -25,7 +25,6 @@ const usd = (n) => `$${n.toFixed(2)}`;
 const runsOutIn = (l) => `Runs out in ~${span(ahead(l.runsOut))}`;
 const runsOutAt = (l) => `~${clock(l.runsOut)} (in ~${span(ahead(l.runsOut))})`;
 const sessions = (n) => n === 1 ? '1 session' : `${n} sessions`;
-const asOf = () => `${format({ month: 'short', day: 'numeric', year: 'numeric' }).format(now)} at ${hourMinute.format(now)}`;
 function span(minutes) {
   minutes = Math.max(Math.ceil(minutes), 1);
   if (minutes < 60) return `${minutes}m`;
@@ -60,18 +59,15 @@ const accounts = [
     { name: 'Credits', credits: 250 },
   ] },
 ];
-const agents = ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'Antigravity'];
 
 const headline = (a) => a.limits[a.headline ?? 0];
 const isOut = (a) => headline(a).left === 0;
 const isLow = (a) => a.limits.some((l) => l.runsOut);
 const amount = (l) => l.money != null ? usd(l.money) : l.credits != null ? `${l.credits} credits` : `${l.left}%`;
 const left = (l) => l.of ? `${usd(l.money)} of ${usd(l.of)}` : `${amount(l)} left`;
-const remaining = (l) => left(l).endsWith(' left') ? left(l) : `${left(l)} left`;
 const share = (l) => l.of ? l.money / l.of : l.credits != null ? 1 : l.left / 100;
 const timeShare = (l) => l.window && l.resets ? Math.min(Math.max(ahead(l.resets) / l.window, 0), 1) : null;
 const resetDate = (l) => l.left === 100 ? null : l.resets;
-const name = (a) => a.who ? `${a.title} (${a.who})` : a.title;
 
 // The panel.
 function countdown(a) {
@@ -110,47 +106,6 @@ function panel(openIndex) {
     + '<span title="Quit Turnscope"><svg aria-hidden="true"><use href="#power"/></svg></span></div>';
 }
 
-// The limits tool's reply to one agent: its own accounts in full, then a line for each of the others.
-function sentence(l) {
-  let text = `${l.name}: ${remaining(l)}`;
-  if (timeShare(l) != null && l.left < 100) text += ` with ${Math.round(timeShare(l) * 100)}% of the time left`;
-  text += '.';
-  if (resetDate(l)) text += ` ${l.left === 0 ? 'Back' : 'Resets'} ${moment(l.resets)}.`;
-  if (l.runsOut) text += ` At this pace it runs out ${runsOutAt(l)}.`;
-  else if (l.overPace) text += ' Going faster than the clock.';
-  return text;
-}
-function whereSignedIn(a) {
-  if (!a.agents) return `Saved in ${list(a.savedIn)}, not active.`;
-  return `Signed in to ${list(a.agents)}.${a.sessions ? ` ${sessions(a.sessions)} running.` : ''}`;
-}
-function oneLine(a) {
-  const h = headline(a), facts = [];
-  if (isOut(a)) facts.push(`out, back ${moment(h.resets)}`);
-  else {
-    facts.push(a.section === 'In use' ? 'in use' : 'ready');
-    if (isLow(a)) facts.push('running low');
-    facts.push(`${remaining(h)} (${h.name})`);
-    if (h.runsOut) facts.push(`runs out ${runsOutAt(h)}`);
-    else if (resetDate(h)) facts.push(`resets ${clockish(h.resets)}`);
-  }
-  return `${name(a)}: ${facts.join(', ')}. ${whereSignedIn(a)}`;
-}
-function reply(agent) {
-  const mine = accounts.filter((a) => a.agents?.includes(agent)), others = accounts.filter((a) => !mine.includes(a));
-  const lines = [[0, `Your account${mine.length > 1 ? 's' : ''} in ${agent}`, 'dim']];
-  for (const a of mine) {
-    lines.push([2, name(a) + (isLow(a) ? ', <em>running low</em>' : '')]);
-    for (const l of a.limits) lines.push([4, sentence(l)]);
-    lines.push([4, whereSignedIn(a)]);
-  }
-  lines.push([0, '', 'gap'], [0, 'Other accounts', 'dim']);
-  for (const a of others) lines.push([2, oneLine(a)]);
-  lines.push([0, '', 'gap'], [0, `As of ${asOf()}. Newest reading just now.`, 'dim'],
-    [0, 'For scripts and background monitoring, run `turnscope --json`.', 'dim']);
-  return lines.map(([i, text, kind]) => `<span style="--i:${i}"${kind ? ` class="${kind}"` : ''}>${text}</span>`).join('');
-}
-
 const pill = document.querySelector('.status-pill');
 const panelEl = document.getElementById('panel');
 document.querySelector('.clock').textContent = hourMinute.format(now);
@@ -182,21 +137,6 @@ panelEl.addEventListener('keydown', (event) => {
     pill.focus();
     pill.click();
   }
-});
-
-const tool = document.querySelector('.tool');
-const agent = document.getElementById('agent');
-for (const name of agents) agent.add(new Option(name, name));
-tool.hidden = false;
-function showReply() {
-  tool.querySelector('pre').innerHTML = reply(agent.value);
-}
-agent.addEventListener('change', () => {
-  showReply();
-  tool.querySelector('pre').scrollTop = 0;
-});
-tool.closest('details').addEventListener('toggle', (event) => {
-  if (event.target.open) showReply();
 });
 
 const slider = document.getElementById('pace');
@@ -242,7 +182,105 @@ function preview() {
 
   pill.firstElementChild.classList.toggle('low', low);
   firstAccount.innerHTML = account(accounts[0], expanded === 0);
-  if (tool.closest('details').open) showReply();
+}
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const ready = accounts.filter(a => a.section === 'Ready');
+const exchange = document.querySelector('.exchange');
+const channels = exchange.querySelector('.channels');
+const reply = exchange.querySelector('.reply');
+
+function showReply() {
+  const agent = channels.querySelector(':checked').value;
+  const [own, other] = accounts.filter(a => a.agents?.includes(agent));
+  const limit = headline(own);
+  const icon = agent === 'Pi' ? 'pi' : own.icon;
+  let answer;
+  if (limit === claude) {
+    answer = `We’ve got ${left(limit)} on ${own.title}. ` + (limit.runsOut
+      ? `That’s about ${ahead(limit.runsOut)} minutes at this pace. ${ready[0].title} is ready in ${ready[0].agents[0]}.`
+      : 'At this pace we should make it to the reset.');
+  } else if (own.icon === 'opencode') {
+    answer = `${own.title} has ${limit.left}% left this month and ${own.limits[0].left}% this week.`;
+    if (other) answer += ` We’ve also got ${amount(other.limits[0])} in ${other.title} credits.`;
+  } else {
+    const hourly = own.limits.find(l => l.window === 300);
+    answer = `We’ve got ${left(limit)} this week on ${own.title} and ${amount(hourly)} left in the 5-hour window.`;
+  }
+  reply.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><p><span class="sr">${agent} says </span>${answer}</p>`;
+}
+exchange.hidden = false;
+channels.addEventListener('change', () => {
+  showReply();
+  if (!reducedMotion.matches) {
+    document.querySelectorAll('.signal path').forEach((ray, i) => {
+      ray.animate([{ opacity: 0, translate: '6px 6px' }, { opacity: 1 }, { opacity: 0 }], { duration: 480, delay: i * 65 });
+    });
+  }
+});
+
+const terminal = document.querySelector('.terminal');
+const commands = document.querySelector('.commands');
+const command = terminal.querySelector('.command');
+const result = terminal.querySelector('.result-text');
+const copy = terminal.querySelector('.copy');
+const feedback = copy.querySelector('span');
+let clearFeedback;
+
+function showCommand() {
+  if (commands.querySelector(':checked').value === 'json') {
+    command.textContent = `turnscope --json | jq -r '
+  .accounts[]
+  | select(.section == "ready")
+  | .title'`;
+    result.textContent = ready.map(a => a.title).join('\n');
+  } else {
+    const note = claude.runsOut ? `At this pace it runs out ${runsOutAt(claude)}.` : 'Going faster than the clock.';
+    command.textContent = 'turnscope';
+    result.innerHTML = [
+      accounts[0].section,
+      `  ${accounts[0].title}${claude.runsOut ? ', <strong>running low</strong>' : ''}`,
+      `<span>${claude.name}: ${left(claude)} with ${Math.round(timeShare(claude) * 100)}% of the time left. Resets ${moment(claude.resets)}. ${note}</span>`,
+      '    …',
+    ].join('\n');
+  }
+}
+function resetCopy() {
+  copy.classList.remove('copied');
+  feedback.textContent = '';
+}
+commands.addEventListener('change', () => {
+  resetCopy();
+  showCommand();
+  if (!reducedMotion.matches) {
+    result.animate([{ opacity: .2, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], 180);
+  }
+});
+copy.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    copy.classList.add('copied');
+    feedback.textContent = 'Copied';
+  } catch {
+    const selection = window.getSelection();
+    selection.selectAllChildren(command);
+    feedback.textContent = 'Selected';
+  }
+  clearTimeout(clearFeedback);
+  clearFeedback = setTimeout(resetCopy, 1500);
+});
+
+// The slider has its own announcement. Only announce these examples at their controls.
+for (const [controls, output] of [[channels, reply], [commands, result]]) {
+  controls.addEventListener('focusin', () => output.setAttribute('aria-live', 'polite'));
+  controls.addEventListener('focusout', () => output.removeAttribute('aria-live'));
+}
+
+function updateExamples() {
+  showReply();
+  showCommand();
 }
 slider.addEventListener('input', preview);
+slider.addEventListener('change', updateExamples);
 preview();
+updateExamples();
