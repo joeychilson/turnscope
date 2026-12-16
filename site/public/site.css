@@ -17,14 +17,14 @@ h1, h2, p, figure, pre { margin: 0; }
 a { color: inherit; text-decoration: none; }
 button { color: inherit; font: inherit; cursor: pointer; border: 0; padding: 0; background: none; }
 :focus-visible { outline: 3px solid #ffcf61; outline-offset: 5px; }
-.wrap { width: 84%; max-width: 1920px; margin-inline: auto; }
+.wrap { width: 84%; max-width: 1280px; margin-inline: auto; }
 
 .sky {
   position: relative;
   isolation: isolate;
   overflow: clip;
-  height: max(670px, 55vw);
-  background: var(--sky);
+  height: clamp(670px, 55vw, 900px);
+  background: linear-gradient(var(--sky) 55%, var(--night));
 }
 .scene { position: absolute; bottom: 0; width: 100%; z-index: -2; }
 .scene img { width: 100%; height: auto; display: block; }
@@ -34,6 +34,22 @@ button { color: inherit; font: inherit; cursor: pointer; border: 0; padding: 0; 
   inset: 0;
   pointer-events: none;
   background: linear-gradient(var(--sky), transparent 16%, transparent 91%, var(--night));
+}
+@media (min-width: 1440px) {
+  .scene { --frame: 1760px; max-width: var(--frame); inset-inline: 0; margin-inline: auto; }
+  .scene img {
+    mask: linear-gradient(to right, transparent, black 9%, black 95%, transparent) center / var(--frame) 100%;
+  }
+  /* Extend just the desert at the edges. The dish and its controls share the centered image's coordinates. */
+  .scene::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 -50%;
+    background: url(observatory.webp) 0 0 / 68% 100% repeat-x;
+    mask-image: radial-gradient(ellipse 46% 45% at 50% 80%, #0009 51%, transparent);
+  }
+  .scene::after { inset-inline: -50%; }
 }
 .dish {
   position: absolute;
@@ -79,8 +95,8 @@ button { color: inherit; font: inherit; cursor: pointer; border: 0; padding: 0; 
 @keyframes contact { from, to { opacity: 1; } }
 .sky nav, .brand, .github, .button { display: flex; align-items: center; }
 .sky nav {
-  padding-top: clamp(22px, 2.3vw, 44px);
-  gap: clamp(24px, 3vw, 64px);
+  padding-top: clamp(22px, 2.3vw, 36px);
+  gap: clamp(24px, 3vw, 48px);
   font-size: 16px;
   font-weight: 550;
 }
@@ -101,7 +117,7 @@ h1 { width: 49%; }
 h1 img { display: block; width: 100%; height: auto; }
 .lead {
   margin-block: 1.1em 1.35em;
-  font-size: clamp(20px, 1.72vw, 31px);
+  font-size: clamp(20px, 1.72vw, 27px);
   letter-spacing: -.018em;
   line-height: 1.38;
   max-width: min(20em, 49%);
@@ -583,19 +599,24 @@ input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; m
   position: relative;
   isolation: isolate;
   margin-top: clamp(100px, 11vw, 195px);
-  padding: 0 7% max(215px, 21vw);
+  padding: 0 7% clamp(215px, 21vw, 366px);
   text-align: center;
 }
 .sunrise {
+  --frame: 2160px;
   position: absolute;
-  left: 0;
+  inset-inline: 0;
+  margin-inline: auto;
   bottom: 0;
   z-index: -1;
   width: 100%;
-  height: max(340px, 33.333vw);
+  max-width: var(--frame);
+  height: clamp(340px, 33.333vw, 600px);
   object-fit: cover;
   object-position: 63% center;
-  mask-image: linear-gradient(transparent, #000 28%, #000 80%, transparent);
+  mask: linear-gradient(transparent, #000 28%, #000 80%, transparent),
+    linear-gradient(to right, transparent, black 16%, black 84%, transparent) center / var(--frame) 100%;
+  mask-composite: intersect;
 }
 .app-icon { margin-bottom: 14px; border-radius: 22%; }
 .install h2 { font-size: clamp(42px, 4.4vw, 68px); text-wrap: balance; }
