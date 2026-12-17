@@ -1,10 +1,4 @@
-const dish = document.querySelector('.dish');
-dish.hidden = false;
-dish.addEventListener('click', () => dish.parentElement.classList.add('calling'));
-document.querySelector('.flyby').addEventListener('animationend', () => dish.parentElement.classList.remove('calling'));
-
-// A snapshot on the visitor's clock. Scrubbing changes the last hour of sample readings
-// while the reset and the present stay put, so all three demos agree.
+// All examples share a single snapshot on the visitor’s clock.
 const MIN = 60e3, DAY = 1440, WEEK = 7 * DAY;
 const now = new Date();
 const at = (minutes) => new Date(now.getTime() + minutes * MIN);
@@ -34,7 +28,7 @@ function span(minutes) {
 
 const accounts = [
   { section: 'In use', title: 'Claude Max', icon: 'claude', agents: ['Claude Code'], sessions: 3, limits: [
-    { name: '5-hour', left: 18, window: 300, resets: at(130), overPace: true },
+    { name: '5-hour', left: 18, window: 300, resets: at(130), runsOut: at(45) },
     { name: 'Weekly', left: 46, window: WEEK, resets: at(.52 * WEEK), overPace: true },
     { name: 'Extra usage', money: 8.2, of: 50 },
   ] },
@@ -61,6 +55,7 @@ const accounts = [
 ];
 
 const headline = (a) => a.limits[a.headline ?? 0];
+const claude = headline(accounts[0]);
 const isOut = (a) => headline(a).left === 0;
 const isLow = (a) => a.limits.some((l) => l.runsOut);
 const amount = (l) => l.money != null ? usd(l.money) : l.credits != null ? `${l.credits} credits` : `${l.left}%`;
@@ -108,15 +103,17 @@ function panel(openIndex) {
 
 const pill = document.querySelector('.status-pill');
 const panelEl = document.getElementById('panel');
+pill.innerHTML = accounts.filter(a => a.section === 'In use').map(a =>
+  `<span class="${isLow(a) ? 'low' : ''}"><svg aria-hidden="true"><use href="#${a.icon}"/></svg>${amount(headline(a))}</span>`
+).join('');
 document.querySelector('.clock').textContent = hourMinute.format(now);
 pill.addEventListener('click', () => {
   panelEl.inert = !panelEl.inert;
   pill.setAttribute('aria-expanded', String(!panelEl.inert));
 });
 
-let expanded = 0;
+let expanded = matchMedia('(max-width: 880px)').matches ? -1 : 0;
 panelEl.innerHTML = panel(expanded);
-const firstAccount = panelEl.querySelector('.item');
 function expand(index) {
   expanded = index;
   panelEl.querySelectorAll('.row').forEach((row, i) => {
@@ -139,56 +136,10 @@ panelEl.addEventListener('keydown', (event) => {
   }
 });
 
-const slider = document.getElementById('pace');
-const chart = document.querySelector('.chart');
-const plot = chart.querySelector('svg');
-const claude = headline(accounts[0]);
-const untilReset = ahead(claude.resets);
-// The axes span one hour of history through reset, and the largest possible starting balance down to zero.
-const duration = 60 + untilReset;
-const ceiling = claude.left + Number(slider.max);
-const used = ceiling - claude.left;
-plot.setAttribute('viewBox', `0 0 ${duration} ${ceiling}`);
-chart.style.setProperty('--now', `${60 / duration * 100}%`);
-const marker = chart.querySelector('.current');
-marker.textContent = amount(claude);
-marker.style.top = `${used / ceiling * 100}%`;
-
-function preview() {
-  const rate = slider.valueAsNumber;
-  const minutes = Math.round(60 * claude.left / rate);
-  // Pace.lastHour only warns when the projection beats the reset by at least five minutes.
-  const low = minutes <= untilReset - 5;
-  claude.runsOut = low ? at(minutes) : null;
-
-  const speed = `${rate}% per hour`;
-  const result = low ? `Out ${span(untilReset - minutes)} early` : 'Lasts until reset';
-  slider.setAttribute('aria-valuetext', speed);
-  slider.style.setProperty('--fill', `${100 * (rate - slider.min) / (slider.max - slider.min)}%`);
-  document.getElementById('rate').textContent = speed;
-  document.querySelector('output').textContent = low ? `${runsOutIn(claude)}. ${result}.` : result;
-  chart.querySelector('.result').textContent = result;
-  chart.classList.toggle('low', low);
-
-  let path = `M0 ${used - rate}`;
-  for (let i = 1; i <= 12; i++) path += `H${i * 5}V${used - Math.round(rate * (12 - i) / 12)}`;
-  chart.querySelector('.history').setAttribute('d', path);
-  const end = low ? `${60 + minutes} ${ceiling}` : `${duration} ${used + rate * untilReset / 60}`;
-  chart.querySelector('.prediction').setAttribute('d', `M60 ${used}L${end}`);
-  const wait = chart.querySelector('.wait');
-  wait.setAttribute('x', 60 + minutes);
-  wait.setAttribute('width', low ? untilReset - minutes : 0);
-  wait.setAttribute('height', ceiling);
-
-  pill.firstElementChild.classList.toggle('low', low);
-  firstAccount.innerHTML = account(accounts[0], expanded === 0);
-}
-
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const ready = accounts.filter(a => a.section === 'Ready');
-const exchange = document.querySelector('.exchange');
-const channels = exchange.querySelector('.channels');
-const reply = exchange.querySelector('.reply');
+const channels = document.querySelector('.channels');
+const reply = document.querySelector('.reply');
 
 function showReply() {
   const agent = channels.querySelector(':checked').value;
@@ -197,9 +148,8 @@ function showReply() {
   const icon = agent === 'Pi' ? 'pi' : own.icon;
   let answer;
   if (limit === claude) {
-    answer = `We’ve got ${left(limit)} on ${own.title}. ` + (limit.runsOut
-      ? `That’s about ${ahead(limit.runsOut)} minutes at this pace. ${ready[0].title} is ready in ${ready[0].agents[0]}.`
-      : 'At this pace we should make it to the reset.');
+    answer = `We’ve got ${left(limit)} on ${own.title}. That’s about ${ahead(limit.runsOut)} minutes at this pace. `
+      + `${ready[0].title} is ready in ${ready[0].agents[0]}.`;
   } else if (own.icon === 'opencode') {
     answer = `${own.title} has ${limit.left}% left this month and ${own.limits[0].left}% this week.`;
     if (other) answer += ` We’ve also got ${amount(other.limits[0])} in ${other.title} credits.`;
@@ -209,14 +159,7 @@ function showReply() {
   }
   reply.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><p><span class="sr">${agent} says </span>${answer}</p>`;
 }
-channels.addEventListener('change', () => {
-  showReply();
-  if (!reducedMotion.matches) {
-    document.querySelectorAll('.signal path').forEach((ray, i) => {
-      ray.animate([{ opacity: 0, translate: '6px 6px' }, { opacity: 1 }, { opacity: 0 }], { duration: 480, delay: i * 65 });
-    });
-  }
-});
+channels.addEventListener('change', showReply);
 
 const terminal = document.querySelector('.terminal');
 const commands = document.querySelector('.commands');
@@ -234,12 +177,11 @@ function showCommand() {
   | .title'`;
     result.textContent = ready.map(a => a.title).join('\n');
   } else {
-    const note = claude.runsOut ? `At this pace it runs out ${runsOutAt(claude)}.` : 'Going faster than the clock.';
     command.textContent = 'turnscope';
     result.innerHTML = [
       accounts[0].section,
-      `  ${accounts[0].title}${claude.runsOut ? ', <strong>running low</strong>' : ''}`,
-      `<span>${claude.name}: ${left(claude)} with ${Math.round(timeShare(claude) * 100)}% of the time left. Resets ${moment(claude.resets)}. ${note}</span>`,
+      `  ${accounts[0].title}, <strong>running low</strong>`,
+      `<span>${claude.name}: ${left(claude)} with ${Math.round(timeShare(claude) * 100)}% of the time left. Resets ${moment(claude.resets)}. At this pace it runs out ${runsOutAt(claude)}.</span>`,
       '    …',
     ].join('\n');
   }
@@ -269,17 +211,6 @@ copy.addEventListener('click', async () => {
   clearFeedback = setTimeout(resetCopy, 1500);
 });
 
-// The slider has its own announcement. Only announce these examples at their controls.
-for (const [controls, output] of [[channels, reply], [commands, result]]) {
-  controls.addEventListener('focusin', () => output.setAttribute('aria-live', 'polite'));
-  controls.addEventListener('focusout', () => output.removeAttribute('aria-live'));
-}
-
-function updateExamples() {
-  showReply();
-  showCommand();
-}
-slider.addEventListener('input', preview);
-slider.addEventListener('change', updateExamples);
-preview();
-updateExamples();
+showReply();
+showCommand();
+document.body.classList.add('examples-ready');

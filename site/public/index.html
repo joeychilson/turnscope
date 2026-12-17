@@ -16,10 +16,16 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Turnscope. Track your AI usage from your Mac’s menu bar. A radio telescope watches a ringed planet at dusk.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/favicon.png" sizes="32x32">
+<link rel="icon" href="/favicon.png?v=2" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="site.css">
-<noscript><style>#demo, a[href="#demo"], .exchange, .commands, .terminal { display: none; }</style></noscript>
+<noscript><style>
+  #demo, .exchange, .commands, .terminal { display: none; }
+  .hero { grid-template-columns: 100%; }
+  .intro { width: min(100%, 600px); margin-inline: auto; text-align: center; }
+  .intro > * { margin-inline: auto; }
+  @media (max-width: 880px) { .hero { padding-bottom: 170px; } }
+</style></noscript>
 <script defer src="demo.js"></script>
 </head>
 <body>
@@ -27,21 +33,9 @@
   <div class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <nav class="wrap">
     <a class="brand" href="/">
-      <svg width="49" height="44" viewBox="0 0 52 46" aria-hidden="true">
-        <defs><clipPath id="disc"><circle cx="26" cy="23" r="20"/></clipPath></defs>
-        <g clip-path="url(#disc)" transform="rotate(-24 26 23)">
-          <path fill="#ff5929" d="M6 33H46V43H6Z"/>
-          <path fill="#ff9235" d="M6 26H46V31H6Z"/>
-          <path fill="#ffca57" d="M6 20H46V24H6Z"/>
-          <path fill="#fff4d9" d="M6 3H46V18H6Z"/>
-        </g>
-        <path fill="#fff4d9" d="M23 20C-6 37 1 40 32 21L33 22C-5 48-13 37 23 20"/>
-        <path fill="#061236" d="M34 2Q33 15 18 17Q33 19 34 33Q36 19 50 17Q36 15 34 2"/>
-        <path fill="#fff4d9" d="M34 6Q34 17 23 17Q34 18 34 28Q35 18 45 17Q35 17 34 6"/>
-      </svg>
+      <svg aria-hidden="true"><use href="#turnscope"/></svg>
       Turnscope
     </a>
-    <a href="#demo"><span>Live </span>demo</a>
     <a href="#tools">MCP</a>
     <a href="#cli">CLI</a>
     <a class="github" aria-label="GitHub" href="https://github.com/joeychilson/turnscope">
@@ -49,20 +43,25 @@
       <span>GitHub</span>
     </a>
   </nav>
-  <div class="wrap intro">
-    <h1><img width="733" height="137" src="turnscope.svg" alt="Turnscope"></h1>
-    <p class="lead">See what’s left on your AI plans and when you’ll run out, right in your Mac’s menu bar.</p>
-    <a class="button" href="/download/macos">
-      <svg width="22" height="25" fill="currentColor" aria-hidden="true"><use href="#apple"/></svg>
-      Download for Mac
-    </a>
-    <p class="system">Free &amp; open source <span>·</span> macOS 26+</p>
-  </div>
-  <div class="scene">
-    <img src="observatory.webp" fetchpriority="high" alt="" width="1774" height="887">
-    <button class="dish" aria-label="Call the satellite" hidden></button>
-    <i class="beacon" aria-hidden="true"></i>
-    <i class="flyby" aria-hidden="true"></i>
+  <div class="wrap hero">
+    <div class="intro">
+      <img class="sunset" src="observatory.webp" fetchpriority="high" alt="" width="1774" height="887">
+      <h1><img width="733" height="137" src="turnscope.svg" alt="Turnscope"></h1>
+      <p class="lead">See what’s left on your AI plans and when you’ll run out, right in your Mac’s menu bar.</p>
+      <a class="button" href="/download/macos">
+        <svg width="22" height="25" fill="currentColor" aria-hidden="true"><use href="#apple"/></svg>
+        Download for Mac
+      </a>
+      <p class="system">Free &amp; open source <span>·</span> macOS 26+</p>
+    </div>
+    <div class="desktop" id="demo">
+      <div class="menubar">
+        <svg aria-hidden="true"><use href="#turnscope"/></svg>
+        <button class="status-pill" type="button" aria-expanded="true" aria-controls="panel" aria-label="Toggle Turnscope panel"></button>
+        <time class="clock"></time>
+      </div>
+      <div id="panel" class="panel" role="region" aria-label="Sample accounts"></div>
+    </div>
   </div>
 </header>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -80,63 +79,23 @@
 <symbol id="power" viewBox="0 0 16 16"><path d="M8 1.8V7.4"/><path d="M4.4 3.9A5.6 5.6 0 1 0 11.6 3.9"/></symbol>
 </svg>
 <main class="wrap">
-  <section id="demo" aria-labelledby="demo-title">
-    <div class="forecast">
-      <p class="label">Live demo</p>
-      <h2 id="demo-title">Will it last?</h2>
-      <p>Claude Max has 18% left and 2h 10m until reset. Change the pace to see when you’d run out, or open any account in the sample menu bar.</p>
-      <figure class="chart" aria-hidden="true">
-        <div class="plot">
-          <svg preserveAspectRatio="none">
-            <rect class="wait"/>
-            <path class="history"/>
-            <path class="prediction"/>
-          </svg>
-          <span class="current"></span>
-          <span class="result"></span>
-        </div>
-        <div class="axis"><span>1h ago</span><span>Now</span><span>Reset</span></div>
-      </figure>
-      <label for="pace">Claude’s pace <span id="rate"></span></label>
-      <input id="pace" type="range" min="3" max="45" value="24">
-      <output for="pace" class="sr"></output>
-    </div>
-    <div class="desktop">
-      <div class="menubar">
-        <svg aria-hidden="true"><use href="#turnscope"/></svg>
-        <button class="status-pill" type="button" aria-expanded="true" aria-controls="panel" aria-label="Toggle Turnscope panel">
-          <span><svg aria-hidden="true"><use href="#claude"/></svg>18%</span>
-          <span><svg aria-hidden="true"><use href="#google-ai"/></svg>70%</span>
-        </button>
-        <time class="clock"></time>
-      </div>
-      <div id="panel" class="panel" role="region" aria-label="Sample accounts"></div>
-    </div>
-  </section>
-
   <section id="tools" aria-labelledby="agents-title">
-    <div class="transmitter">
-      <img src="satellite.webp" width="900" height="600" alt="" loading="lazy">
-      <svg class="signal" viewBox="0 0 110 90" fill="none" stroke-linecap="round" aria-hidden="true">
-        <path d="M45 63 12 60"/><path d="M58 45 24 14"/><path d="M80 38 78 8"/>
-      </svg>
-    </div>
     <div>
       <p class="label">MCP tool</p>
       <h2 id="agents-title">Ask your agent.</h2>
       <p>Turn on the read-only <code>limits</code> tool in <b>Settings → Agents</b>. Before a big job, your agent can check its own plan and see which other accounts are ready.</p>
-      <figure class="exchange" aria-label="Sample conversation">
-        <div class="channels" role="group" aria-label="Choose an agent">
-          <label><input type="radio" name="agent" value="Claude Code" aria-label="Claude Code" checked>Claude<span> Code</span></label>
-          <label><input type="radio" name="agent" value="Codex">Codex</label>
-          <label><input type="radio" name="agent" value="OpenCode">OpenCode</label>
-          <label><input type="radio" name="agent" value="Pi">Pi</label>
-          <label><input type="radio" name="agent" value="Antigravity">Antigravity</label>
-        </div>
-        <p class="prompt">How much do we have left?</p>
-        <div class="reply" aria-atomic="true"></div>
-      </figure>
     </div>
+    <figure class="exchange" aria-label="Sample conversation">
+      <div class="channels" role="group" aria-label="Choose an agent">
+        <label><input type="radio" name="agent" value="Claude Code" aria-label="Claude Code" checked>Claude<span> Code</span></label>
+        <label><input type="radio" name="agent" value="Codex">Codex</label>
+        <label><input type="radio" name="agent" value="OpenCode">OpenCode</label>
+        <label><input type="radio" name="agent" value="Pi">Pi</label>
+        <label><input type="radio" name="agent" value="Antigravity">Antigravity</label>
+      </div>
+      <p class="prompt">How much do we have left?</p>
+      <div class="reply" aria-live="polite" aria-atomic="true"></div>
+    </figure>
   </section>
 
   <section id="cli" aria-labelledby="cli-title">
@@ -164,7 +123,7 @@
           <span class="sr" role="status"></span>
         </button>
         <pre class="command"></pre>
-        <pre class="result-text"></pre>
+        <pre class="result-text" aria-live="polite"></pre>
       </div>
     </figure>
   </section>

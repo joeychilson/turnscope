@@ -22,77 +22,20 @@ button { color: inherit; font: inherit; cursor: pointer; border: 0; padding: 0; 
 .sky {
   position: relative;
   isolation: isolate;
-  overflow: clip;
-  height: clamp(670px, 55vw, 900px);
-  background: linear-gradient(var(--sky) 55%, var(--night));
+  overflow-x: clip;
+  background: linear-gradient(transparent 90%, var(--night)),
+    radial-gradient(ellipse 90% 96% at 67% 87%, #284a93, #0e2452 50%, transparent 86%), var(--sky);
 }
-.scene { position: absolute; bottom: 0; width: 100%; z-index: -2; }
-.scene img { width: 100%; height: auto; display: block; }
-.scene::after {
-  content: "";
+/* Use just the desert to the left of the telescope, fading back into the sky. */
+.sunset {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(var(--sky), transparent 16%, transparent 91%, var(--night));
+  z-index: -2;
+  left: 0;
+  top: 4%;
+  width: 174%;
+  height: 100%;
+  mask-image: linear-gradient(transparent 44%, black 82%, black 91%, transparent 96%);
 }
-@media (min-width: 1440px) {
-  .scene { --frame: 1760px; max-width: var(--frame); inset-inline: 0; margin-inline: auto; }
-  .scene img {
-    mask: linear-gradient(to right, transparent, black 9%, black 95%, transparent) center / var(--frame) 100%;
-  }
-  /* Extend just the desert at the edges. The dish and its controls share the centered image's coordinates. */
-  .scene::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0 -50%;
-    background: url(observatory.webp) 0 0 / 68% 100% repeat-x;
-    mask-image: radial-gradient(ellipse 46% 45% at 50% 80%, #0009 51%, transparent);
-  }
-  .scene::after { inset-inline: -50%; }
-}
-.dish {
-  position: absolute;
-  left: 56%;
-  top: 18%;
-  width: 42%;
-  height: 45%;
-  rotate: -26deg;
-  border-radius: 50%;
-}
-.beacon {
-  pointer-events: none;
-  position: absolute;
-  left: 69.17%;
-  top: 27.05%;
-  width: 5px;
-  height: 5px;
-  translate: -50% -50%;
-  border-radius: 50%;
-  box-shadow: 0 0 9px 4px #ff3d16, 0 0 18px 9px #ff391b85;
-  background: #fff9d9;
-}
-.beacon::before, .beacon::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 1px solid #ffde97;
-  opacity: 0;
-}
-.flyby {
-  position: absolute;
-  pointer-events: none;
-  width: 6.5%;
-  aspect-ratio: 3/2;
-  left: 54%;
-  top: 48%;
-  translate: -50% -50%;
-  background: url(satellite.webp) center/contain no-repeat;
-  opacity: 0;
-}
-.calling .flyby { animation: contact 3s; }
-@keyframes contact { from, to { opacity: 1; } }
 .sky nav, .brand, .github, .button { display: flex; align-items: center; }
 .sky nav {
   padding-top: clamp(22px, 2.3vw, 36px);
@@ -104,23 +47,30 @@ button { color: inherit; font: inherit; cursor: pointer; border: 0; padding: 0; 
 .sky nav a:hover { color: #ffc467; }
 .brand {
   margin-right: auto;
-  margin-left: -5px;
-  gap: 8px;
+  min-height: 44px;
+  gap: 10px;
   font-size: 24px;
   font-weight: 750;
   letter-spacing: -.045em;
 }
+.brand svg { width: 34px; height: 34px; fill: var(--orange); }
 .github { gap: 10px; }
-.intro { position: absolute; inset: 42% 0 auto; translate: 0 -50%; pointer-events: none; }
-.intro > * { pointer-events: auto; }
-h1 { width: 49%; }
+.hero {
+  display: grid;
+  grid-template-columns: 1.16fr 1fr;
+  align-items: center;
+  column-gap: 6%;
+  min-height: clamp(690px, 100svh - 80px, 920px);
+  padding-bottom: 35px;
+}
+.intro { margin-bottom: 130px; }
 h1 img { display: block; width: 100%; height: auto; }
 .lead {
   margin-block: 1.1em 1.35em;
   font-size: clamp(20px, 1.72vw, 27px);
   letter-spacing: -.018em;
   line-height: 1.38;
-  max-width: min(20em, 49%);
+  max-width: 20em;
   font-weight: 500;
   text-wrap: balance;
   color: #fffbef;
@@ -144,45 +94,49 @@ h1 img { display: block; width: 100%; height: auto; }
 .system { margin-top: 19px; width: fit-content; font-size: 15px; color: #e4e9ff; font-weight: 500; }
 .system span { margin-inline: 4px; }
 @media (max-width: 1060px) {
-  .intro { top: 40%; }
   .wrap { width: 88%; }
 }
-@media (max-width: 800px) {
-  .sky { height: auto; }
-  .sky nav { padding-block: 18px; gap: clamp(12px, 4vw, 22px); font-size: 14px; }
-  .brand { font-size: 19px; gap: 5px; }
-  .brand svg { width: 38px; height: auto; }
-  .github span { display: none; }
-  .intro { position: static; translate: none; text-align: center; padding: 50px 0 85vw; }
-  .scene { width: 180%; right: -3%; }
-  .scene::after { background: linear-gradient(var(--sky), transparent 20%, transparent 91%, var(--night)); }
-  h1 { width: min(100%, 500px); margin-inline: auto; }
-  .lead { max-width: 21em; margin: 1.1em auto 1.45em; font-size: clamp(18px, 4.8vw, 21px); }
-  .button { margin-inline: auto; }
-  .system { margin-inline: auto; font-size: 14px; }
+@media (max-height: 815px) {
+  .hero { padding-bottom: 10px; }
+  .intro { margin-bottom: 90px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-  .beacon { animation: blink 3.5s ease-out infinite; }
-  .dish:is(:hover, :focus-visible) + .beacon, .calling .beacon { animation: none; }
-  .dish:is(:hover, :focus-visible) + .beacon::before { animation: echo 1.5s ease-out infinite; }
-  .calling .beacon::after { animation: echo .95s ease-out 3; }
-  .calling .flyby { animation: pass 4.5s linear; }
-  @keyframes blink { 0%, 18%, 100% { opacity: 0; } 4% { opacity: 1; } }
-  @keyframes echo { from { opacity: .9; } to { opacity: 0; scale: 5; } }
-  @keyframes pass {
-    0% { opacity: 0; transform: translate(410%, -560%) rotate(-18deg) scale(.3); }
-    16%, 78% { opacity: 1; }
-    50% { transform: none; }
-    100% { opacity: 0; transform: translate(-410%, 560%) rotate(18deg) scale(.4); }
+@media (max-width: 880px) {
+  .sky { background: radial-gradient(ellipse 98% 52% at 60% 48%, #122f6a, transparent), var(--night); }
+  .sky nav { padding-block: 14px; gap: clamp(12px, 4vw, 22px); font-size: 14px; }
+  .brand { font-size: 19px; min-height: 34px; gap: 7px; }
+  .brand svg { width: 26px; height: 26px; }
+  .github span { display: none; }
+  .hero { --gap: 58px; grid-template-columns: 100%; row-gap: var(--gap); min-height: 0; padding-bottom: 0; }
+  .intro { position: relative; text-align: center; padding-top: 30px; margin-bottom: 0; }
+  /* Keep the horizon at the menu bar as the panel opens below it. */
+  .sunset {
+    left: calc(50% - 50vw);
+    top: auto;
+    bottom: calc(-112px - var(--gap));
+    width: max(1040px, 174vw);
+    height: 545px;
+    mask-image: linear-gradient(transparent 57%, black 81%, black 89%, transparent);
   }
+  h1 { width: min(100%, 500px); margin-inline: auto; }
+  .lead { max-width: 21em; margin: .86em auto 1.08em; font-size: clamp(18px, 4.8vw, 21px); }
+  .button { margin-inline: auto; }
+  .system { margin: 16px auto 0; font-size: 14px; }
+}
+@media (max-width: 880px) and (max-height: 835px) {
+  .sky nav { padding-block: 10px; }
+  .hero { --gap: 44px; }
+  .intro { padding-top: 12px; }
+  h1 { max-width: 320px; }
+  .lead { font-size: 18px; }
 }
 .stars {
   position: absolute;
-  inset: 0 0 44%;
+  inset: 0 0 25%;
   z-index: -1;
   pointer-events: none;
-  mask-image: linear-gradient(black, #0009 70%, transparent);
+  mask-image: radial-gradient(ellipse 34% 37% at 27% 57%, transparent 55%, black 95%),
+    linear-gradient(black, #000b 88%, transparent);
+  mask-composite: intersect;
 }
 .stars, body::before {
   background-image: radial-gradient(1.3px at 12% 56%, #ffefca, transparent),
@@ -206,48 +160,47 @@ body::before {
   clip-path: polygon(50% 0,55% 45%,100% 50%,55% 55%,50% 100%,45% 55%,0 50%,45% 45%);
 }
 .stars i:nth-child(1) { top: 28%; left: 31%; scale: .65; }
-.stars i:nth-child(2) { top: 17%; left: 53%; animation-delay: -2s; }
+.stars i:nth-child(2) { top: 16%; left: 49%; animation-delay: -2s; }
 .stars i:nth-child(3) { top: 72%; left: 4%; animation-delay: -1s; }
 .stars i:nth-child(4) { top: 40%; left: 97%; scale: .7; animation-delay: -3s; }
-@media (max-width: 800px) {
-  .stars i:nth-child(1) { top: 53%; left: 93%; }
-  .stars i:nth-child(2) { left: 39%; }
-  .stars i:nth-child(4) { top: 18%; left: 85%; }
+@media (max-width: 1060px) {
+  .stars i:nth-child(3) { left: 2%; }
 }
-@media (max-width: 420px) {
-  .sky nav a[href="#demo"] { text-transform: capitalize; }
-  .sky nav a[href="#demo"] span { display: none; }
+@media (max-width: 880px) {
+  .stars { mask-image: radial-gradient(ellipse 42% 200px at 50% 250px, transparent 80%, black 120%); }
+  .stars i { display: none; }
+  .stars i:nth-child(4) { display: block; top: 234px; left: 91%; }
 }
 @media (max-width: 380px) {
   .sky nav { gap: clamp(8px, 10vw - 24px, 12px); font-size: 13px; }
   .brand { font-size: 17px; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
   .stars i { animation: twinkle 4s ease-in-out infinite; }
   @keyframes twinkle { 0%, 100% { opacity: .45; transform: scale(.65); } 50% { opacity: 1; } }
 }
 
-/* Reserve the demos' space while the deferred script fills in the sample data. */
-.chart:has(.result:empty), .exchange:has(.reply:empty), .screen:has(.command:empty) { visibility: hidden; }
+/* WebKit can leave :has(:empty) stale when the deferred script fills these in. */
+body:not(.examples-ready) :is(.desktop, .exchange, .screen) { visibility: hidden; }
 
-/* Pace demo */
 .sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 main.wrap, .credits.wrap { max-width: 1110px; }
 main section {
   display: grid;
+  align-items: center;
   grid-template-columns: minmax(0, 1fr) minmax(390px, 1.12fr);
   column-gap: clamp(45px, 8vw, 112px);
   margin-top: clamp(96px, 10vw, 180px);
   scroll-margin-top: 64px;
 }
 h2 {
-  font-size: clamp(48px, 5vw, 74px);
+  font-size: clamp(38px, 4.45vw, 66px);
   line-height: 1;
   font-style: italic;
   font-weight: 900;
   letter-spacing: -.055em;
 }
-.forecast { align-self: center; }
 .label {
   display: flex;
   align-items: center;
@@ -274,64 +227,6 @@ main h2 + p {
   color: #d3dcf3;
   text-wrap: pretty;
 }
-.chart {
-  margin-block: 38px 28px;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  --tint: #80e9db;
-}
-.chart.low { --tint: #ffad54; }
-.plot {
-  position: relative;
-  height: 158px;
-  background: linear-gradient(#a8bace21 1px, transparent 1px) 0 0/100% 25%,
-    linear-gradient(90deg, #a8bace16 1px, transparent 1px) 0 0/calc(var(--now) / 2) 100%;
-  border-bottom: 1px solid #a8bace60;
-}
-.plot svg { width: 100%; height: 100%; fill: none; }
-.plot path { vector-effect: non-scaling-stroke; stroke-width: 2.5; stroke: var(--paper); stroke-linejoin: round; stroke-linecap: round; }
-.plot .prediction { stroke: var(--tint); stroke-dasharray: 2 7; }
-.plot .wait { fill: #ff83481f; }
-.current, .result { position: absolute; color: var(--tint); font-weight: 650; }
-.current { left: var(--now); translate: -50% calc(-100% - 10px); }
-.current::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 10px);
-  translate: -50% -50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--tint);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--tint) 24%, transparent);
-}
-.result { top: 10px; right: 10px; font-size: 17px; }
-.axis { position: relative; display: flex; justify-content: space-between; margin-top: 10px; color: var(--muted); }
-.axis :nth-child(2) { position: absolute; left: var(--now); translate: -50%; color: var(--paper); }
-.forecast label { display: flex; justify-content: space-between; font-size: 17px; font-weight: 650; }
-#rate { color: var(--orange); font-variant-numeric: tabular-nums; }
-#pace {
-  appearance: none;
-  display: block;
-  width: 100%;
-  height: 44px;
-  margin: 2px 0 0;
-  cursor: ew-resize;
-  background: linear-gradient(to right, #ffcc5c, var(--orange) var(--fill), #35405b var(--fill)) center / 100% 6px no-repeat;
-}
-#pace::-webkit-slider-thumb {
-  appearance: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--orange);
-  border: 5px solid var(--paper);
-  box-shadow: 0 2px 6px #020619a6;
-  transition: scale .16s;
-}
-#pace:is(:hover, :active)::-webkit-slider-thumb { scale: 1.14; }
-#pace::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--orange); border: 5px solid var(--paper); }
 
 /* Mac preview */
 .desktop {
@@ -344,27 +239,37 @@ main h2 + p {
   --bar: rgb(255 255 255 / .50);
   --lit: rgb(255 255 255 / .056);
   --pill: rgb(255 255 255 / .11);
-  --hair: rgb(255 255 255 / .14);
   --track: rgb(255 255 255 / .105);
   --tick: rgb(255 255 255 / .7);
   --ink: rgb(255 255 255 / .85);
 
-  height: 646px;
-  border-radius: 23px;
-  overflow: clip;
-  background: url(observatory.webp) left bottom / auto 100% no-repeat var(--sky);
-  box-shadow: inset 0 0 0 1px #ffffff2e, 0 18px 54px #01061559;
+  min-height: 638px;
+  scroll-margin-top: 32px;
+}
+@media (min-width: 1100px) and (min-height: 816px) {
+  .desktop { zoom: 1.07; }
 }
 .menubar {
+  position: relative;
+  max-width: 400px;
+  margin-inline: auto;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   padding-inline: 15px;
   height: 32px;
-  background: #ffffff15;
   color: white;
   font-size: 13px;
   font-weight: 500;
+}
+.menubar::before {
+  content: "";
+  position: absolute;
+  inset: 0 -10%;
+  z-index: -1;
+  background: #dbecff20;
+  border-block: 1px solid #e1efff21;
+  mask-image: linear-gradient(to right, transparent, black 16%, black 84%, transparent);
 }
 .menubar > svg { width: 16px; height: 16px; fill: currentColor; }
 .clock { text-align: right; }
@@ -392,11 +297,11 @@ main h2 + p {
 .panel {
   margin: 5px auto 0;
   width: min(340px, 100% - 16px);
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(23px) saturate(1.6);
   padding-top: 4px;
   border-radius: 15px;
   background: var(--panel);
-  box-shadow: 0 0 0 .5px var(--hair), 0 8px 30px rgb(0 0 0 / .2);
+  box-shadow: 0 0 0 1px #ffffff38, 0 18px 60px #0205158c, 0 2px 7px #0002;
   color: var(--p2);
   font-size: 11px;
   line-height: 14px;
@@ -457,33 +362,26 @@ main h2 + p {
 .foot svg { display: block; width: 24px; height: 24px; padding: 4.5px; color: var(--p2); fill: none; stroke: currentColor;
   stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 
-
 @media (max-width: 880px) {
+  .desktop { min-height: 418px; margin-inline: -10px; }
+  .menubar::before { background: #111837a8; backdrop-filter: blur(16px); }
   main.wrap, .credits.wrap { max-width: 530px; width: 88%; }
   main section { grid-template-columns: 100%; row-gap: 40px; scroll-margin-top: 36px; }
+  main h2 { font-size: 48px; }
 }
 @media (max-width: 410px) {
-  .desktop { margin-inline: -3vw; }
   .lim-foot { font-size: 10px; gap: 4px; }
-  .plot { height: 130px; }
-  .result { font-size: 15px; }
 }
 
 /* Tools */
 main h2 + p b { color: var(--paper); font-weight: 600; }
 code { font: .91em/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: #ffb561; }
-#tools, #cli { align-items: center; }
 input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.transmitter img, .terminal img { display: block; width: 100%; height: auto; }
 
 /* Agents */
-.transmitter {
-  position: relative;
-  background: radial-gradient(ellipse, #16357488, transparent 70%);
+@media (min-width: 881px) {
+  .exchange { padding-top: 10px; }
 }
-.signal { position: absolute; left: 8%; top: -6%; width: 20%; stroke: #ffc065; stroke-width: 4; }
-.signal path { opacity: 0; }
-.exchange { margin-top: 28px; }
 .channels {
   display: flex;
   align-items: center;
@@ -522,9 +420,6 @@ input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; m
 }
 .reply { display: flex; align-items: flex-start; gap: 14px; font-size: 18px; min-height: 4.5em; text-wrap: pretty; }
 .reply svg { width: 24px; height: 24px; flex-shrink: 0; margin-top: 2px; fill: var(--orange); }
-@media (max-width: 880px) {
-  .transmitter { width: 61%; margin: 0 auto; }
-}
 @media (max-width: 480px) {
   .channels label { font-size: 13px; padding-inline: 0; }
   .reply { font-size: 16px; min-height: 6em; }
@@ -561,6 +456,7 @@ input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; m
 }
 .commands label:has(:focus-visible) { outline: 3px solid var(--paper); outline-offset: 5px; }
 .terminal { position: relative; }
+.terminal img { display: block; width: 100%; height: auto; }
 .screen {
   position: absolute;
   inset: 12% 10% 22%;
