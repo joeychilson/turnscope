@@ -37,16 +37,22 @@ private struct SettingsFooter: View {
 
   var body: some View {
     let updates = model.updates
-    HStack {
-      Text(model.wording.updateLine(updates.phase)).foregroundStyle(Color.tertiaryText).lineLimit(1)
+    HStack(spacing: 6) {
+      if updates.phase != .current && updates.action == nil {
+        ProgressView().controlSize(.mini).accessibilityHidden(true)
+      }
+      Text(model.wording.updateLine(updates.phase))
+        .foregroundStyle(updates.phase == .current ? Color.tertiaryText : Color.secondaryText)
+        .lineLimit(1)
       Spacer(minLength: 8)
       if updates.phase == .current {
         TextButton(title: model.copied ? Wording.copied : Wording.copyDiagnostics, item: .copyDiagnostics)
-      } else {
-        SmallButton(title: model.wording.updateButton(updates.phase, replaceable: updates.place == .replaceable),
-                    item: .update)
+      } else if let action = updates.action {
+        SmallButton(title: model.wording.updateButton(action), item: .update(action))
+          .fixedSize()
       }
     }
+    .frame(minHeight: 20)
     .font(Theme.line)
     .padding(.leading, Theme.margin)
     .padding(.trailing, 10)

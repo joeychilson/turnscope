@@ -56,6 +56,26 @@ import Testing
   #expect(Updater.requirement(team: "ABCDE12345").hasSuffix(#"leaf[subject.OU] = "ABCDE12345" and notarized"#))
 }
 
+@Test @MainActor func onlyAReadyUpdateOffersRestart() throws {
+  let home = try TempHome()
+  let store = Store(url: home.url.appending(path: "state.json"), writable: true)
+  let engine = Engine(state: State(), store: store, mode: .app)
+  let updates = Updates(engine: engine, place: .replaceable)
+  let panel = PanelModel(engine: engine, updates: updates)
+  var closes = 0
+  for phase in ["downloading", "verifying", "restarting"] {
+    updates.pretend(phase)
+    #expect(updates.action == nil)
+    #expect(panel.items(on: .settings).last == .updateAutomatically)
+    updates.press(.restart) { closes += 1 }
+  }
+  #expect(closes == 0)
+  updates.pretend("ready")
+  #expect(panel.items(on: .settings).last == .update(.restart))
+  updates.press(.restart) { closes += 1 }
+  #expect(closes == 1)
+}
+
 @Test @MainActor func replacementWaitsForThePreviousCopyToExit() async throws {
   let home = try TempHome()
   let url = home.url.appending(path: "app.lock")

@@ -440,22 +440,23 @@ nonisolated extension Wording {
 
   // MARK: Settings › footer
 
-  /// "Turnscope 0.2.0 is available", "Couldn't update to 0.2.0", or the version running.
   func updateLine(_ phase: Updates.Phase) -> String {
     switch phase {
     case .current: "Turnscope \(Env.version)"
-    case .available(let version), .updating(let version): "Turnscope \(version) is available"
+    case .available(let version): "Turnscope \(version) is available"
+    case .downloading(let version): "Downloading Turnscope \(version)…"
+    case .verifying(let version): "Verifying Turnscope \(version)…"
+    case .ready(let version): "Ready to update · \(version)"
+    case .restarting: "Restarting Turnscope…"
     case .failed(let version): "Couldn't update to \(version)"
     }
   }
 
-  /// The footer button's title while there's an update: Update (Download where this copy can't be replaced, or after
-  /// a failure), Updating… while it works.
-  func updateButton(_ phase: Updates.Phase, replaceable: Bool) -> String {
-    switch phase {
-    case .available: replaceable ? "Update" : "Download"
-    case .updating: "Updating…"
-    case .current, .failed: "Download"
+  func updateButton(_ action: Updates.Action) -> String {
+    switch action {
+    case .update: "Update"
+    case .download: "Download"
+    case .restart: "Restart now"
     }
   }
 }

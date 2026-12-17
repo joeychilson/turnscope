@@ -13,14 +13,28 @@ import Security
   nonisolated enum Phase: Equatable, Sendable {
     case current
     case available(Version)
-    case updating(Version)
+    case downloading(Version)
+    case verifying(Version)
+    case ready(Version)
+    case restarting
     case failed(Version)
   }
 
+  nonisolated enum Action: Hashable { case update, download, restart }
+
   private(set) var phase = Phase.current
   private(set) var team: String?
-  /// Where this copy runs from. Only a replaceable copy updates itself, and nothing may point at a disk image's copy.
+  /// Only a replaceable copy updates itself, and nothing may point at a disk image's copy.
   let place: Updater.Place
+
+  var action: Action? {
+    switch phase {
+    case .available: place == .replaceable ? .update : .download
+    case .failed: .download
+    case .ready: .restart
+    case .current, .downloading, .verifying, .restarting: nil
+    }
+  }
 
   /// Whether the panel is on screen: nothing is swapped in under the person's eyes.
   @ObservationIgnored var panelIsOpen: () -> Bool = { false }
@@ -30,7 +44,6 @@ import Security
   @ObservationIgnored private let app = Bundle.main.bundleURL
   @ObservationIgnored private var release: Updater.Release?
   @ObservationIgnored private var staged: Updater.Staged?
-  @ObservationIgnored private var staging: Task<Void, Never>?
   /// Update was pressed before the release it names was known.
   @ObservationIgnored private var wanted = false
   @ObservationIgnored private var asked = false
@@ -74,16 +87,17 @@ import Security
     sleeper?.cancel()
   }
 
-  func press() {
-    switch phase {
-    case .available where place == .replaceable:
+  func press(_ action: Action, closePanel: () -> Void) {
+    guard self.action == action else { return }
+    switch action {
+    case .update:
       wanted = true
       update()
-    case .available, .failed:
-      // Download: the latest disk image.
+    case .download:
       NSWorkspace.shared.open(Updater.latestURL)
-    case .current, .updating:
-      break
+    case .restart:
+      // Closing the panel installs the verified copy through the same path as clicking away.
+      closePanel()
     }
   }
 
@@ -117,23 +131,30 @@ import Security
   }
 
   private func found(_ release: Updater.Release) {
+    // A fresh check while Settings is open must not replace an update already in progress.
+    switch phase {
+    case .downloading, .verifying, .ready, .restarting: return
+    case .current, .available, .failed: break
+    }
     guard release.version > Self.current else {
       phase = .current
       return
     }
     self.release = release
-    if case .updating = phase { return }
     phase = .available(release.version)
     if wanted || updatesItself { update() }
   }
 
   private func update() {
-    guard let release, let team, staging == nil, staged == nil else { return }
-    phase = .updating(release.version)
-    staging = Task {
-      defer { staging = nil }
+    guard case .available = phase, let release, let team else { return }
+    phase = .downloading(release.version)
+    Task {
       do throws(Updater.Failure) {
-        staged = try await Updater.stage(release, team: team, replacing: app)
+        let verified = try await Updater.stage(release, team: team, replacing: app) {
+          self.phase = .verifying(release.version)
+        }
+        staged = verified
+        phase = .ready(verified.version)
       } catch {
         debugLog("update to \(release.version): \(error)")
         phase = .failed(release.version)
@@ -147,6 +168,7 @@ import Security
   func installIfClosed() {
     guard let staged, !panelIsOpen() else { return }
     self.staged = nil
+    phase = .restarting
     Task {
       do throws(Updater.Failure) {
         try await Updater.install(staged, replacing: app)
@@ -166,14 +188,17 @@ import Security
   }
 
   #if DEBUG
-  /// `TURNSCOPE_UPDATE=available|updating|failed` shows that footer for 0.2.0, for captures; `check` asks
+  /// `TURNSCOPE_UPDATE` shows the named phase for 0.2.0 for captures; `check` asks
   /// turnscope.app for real. Either way as if a developer had signed this copy, whose team no real release matches.
-  private func pretend(_ fake: String) {
+  func pretend(_ fake: String) {
     team = "DEBUG"
     let next = Version("0.2.0")!
     switch fake {
     case "available": phase = .available(next)
-    case "updating": phase = .updating(next)
+    case "downloading": phase = .downloading(next)
+    case "verifying": phase = .verifying(next)
+    case "ready": phase = .ready(next)
+    case "restarting": phase = .restarting
     case "failed": phase = .failed(next)
     default: break
     }
@@ -308,13 +333,14 @@ nonisolated enum Updater {
 
   // MARK: Staging and installing
 
-  @concurrent static func stage(_ release: Release, team: String, replacing installed: URL) async throws(Failure)
-    -> Staged
+  @concurrent static func stage(_ release: Release, team: String, replacing installed: URL,
+                                verifying: @MainActor @Sendable () -> Void) async throws(Failure) -> Staged
   {
     let folder = try stagingFolder(beside: installed)
     do throws(Failure) {
       let image = folder.appending(path: "Turnscope.dmg")
       try await download(release.image, to: image)
+      await verifying()
       return try unpack(image, meeting: requirement(team: team), into: folder, newerThan: Version(Env.version)!)
     } catch {
       try? FileManager.default.removeItem(at: folder)

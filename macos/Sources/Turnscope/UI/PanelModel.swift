@@ -20,7 +20,7 @@ import SwiftUI
     case card(Settings.MenuBar)
     case topic(Page)
     case openAtLogin, updateAutomatically, copyDiagnostics
-    case update
+    case update(Updates.Action)
     case openNotificationSettings
     case notify(NoticeEvent.Kind)
     case limitsTool(Agent)
@@ -133,9 +133,12 @@ import SwiftUI
       }
       return items + [.settings, .quit]
     case .settings:
-      return [.back, .card(.allInUse), .card(.mostUrgent), .topic(.notifications), .topic(.agents),
-              .topic(.accounts), .openAtLogin] + (updates.team != nil ? [.updateAutomatically] : [])
-        + [updates.phase == .current ? .copyDiagnostics : .update]
+      var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .topic(.notifications), .topic(.agents),
+                           .topic(.accounts), .openAtLogin]
+      if updates.team != nil { items.append(.updateAutomatically) }
+      if updates.phase == .current { items.append(.copyDiagnostics) }
+      if let action = updates.action { items.append(.update(action)) }
+      return items
     case .notifications:
       // Turned off in System Settings, the switches wait greyed until it's on again.
       return notificationsOffInSystem
@@ -295,10 +298,17 @@ import SwiftUI
   func press(_ item: Item, byKeys: Bool = false) {
     let page = top
     let before = items(on: page)
+    // A background update can remove the focused control between key presses.
+    guard before.contains(item) else {
+      if lit == item { lit = nil }
+      return
+    }
     withAnimation(Theme.motion) { perform(item, byKeys: byKeys) }
     guard top == page, let lit else { return }
     let after = items(on: page)
     guard !after.contains(lit) else { return }
+    // A disappearing Update button must not move Return onto the automatic-update switch.
+    if case .update = lit { return self.lit = nil }
     guard !after.isEmpty else { return self.lit = nil }
     let account: String? = switch lit { case .row(let id), .hide(let id): id; default: nil }
     if byKeys, let account, snapshot.row(account)?.hidden == false, after.contains(.row(account)) {
@@ -341,8 +351,8 @@ import SwiftUI
       updates.settingsChanged()
     case .copyDiagnostics:
       copyDiagnostics()
-    case .update:
-      updates.press()
+    case .update(let action):
+      updates.press(action, closePanel: close)
     case .openNotificationSettings:
       NSWorkspace.shared.open(Notifier.settingsURL)
     case .notify(let kind):
