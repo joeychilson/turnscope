@@ -24,18 +24,19 @@ actor LoginScanner {
   private var daemons: [String: (stamp: FileStamp?, daemon: (pid: Int32, port: Int, token: String)?)] = [:]
 
   func scan() async -> Scan {
+    let now = Env.now()
     if !isolated { processes.refresh() }
-    var logins = await claudeLogins()
-    logins += codexLogins()
-    logins += openCodeLogins()
-    logins += piLogins()
+    var logins = await claudeLogins(now: now)
+    logins += codexLogins(now: now)
+    logins += openCodeLogins(now: now)
+    logins += piLogins(now: now)
     logins += antigravityLogins()
     return Scan(logins: logins, installed: installedAgents())
   }
 
   // MARK: Agents
 
-  private func claudeLogins() async -> [Login] {
+  private func claudeLogins(now: Date) async -> [Login] {
     let homeNow = FileStamp(Env.home)
     if homeNow != homeStamp {
       homeStamp = homeNow
@@ -57,7 +58,7 @@ actor LoginScanner {
       for (service, modified) in keychainItems.sorted(by: { $0.key < $1.key }) {
         if keychainLogins[service]?.modified != modified {
           let data = await Keychain.read(service: service)
-          keychainLogins[service] = (modified, data.flatMap { AgentFiles.claude($0, source: "claude-code:\(service)") })
+          keychainLogins[service] = (modified, data.flatMap { AgentFiles.claude($0, source: "claude-code:\(service)", now: now) })
         }
         if let login = keychainLogins[service]?.login { logins.append(login) }
       }
@@ -67,7 +68,7 @@ actor LoginScanner {
     where !logins.contains(where: { $0.source == "claude-code:\(service)" }) {
       let file = folder.appending(path: ".credentials.json")
       logins += cached(file) {
-        read(file).flatMap { AgentFiles.claude($0, source: "claude-code:\(service)") }.map { [$0] } ?? []
+        read(file).flatMap { AgentFiles.claude($0, source: "claude-code:\(service)", now: now) }.map { [$0] } ?? []
       }
     }
     for index in logins.indices {
@@ -77,13 +78,13 @@ actor LoginScanner {
     return logins
   }
 
-  private func codexLogins() -> [Login] {
+  private func codexLogins(now: Date) -> [Login] {
     let file = Env.path(".codex/auth.json")
-    return cached(file) { read(file).flatMap(AgentFiles.codex).map { [$0] } ?? [] }
+    return cached(file) { read(file).flatMap { AgentFiles.codex($0, now: now) }.map { [$0] } ?? [] }
       .map { with($0, sessions: processes.sessions(of: .codex)) }
   }
 
-  private func openCodeLogins() -> [Login] {
+  private func openCodeLogins(now: Date) -> [Login] {
     let folder = Env.path(".local/share/opencode")
     let database = folder.appending(path: "opencode.db")
     let logins: [Login]
@@ -91,7 +92,7 @@ actor LoginScanner {
       logins = cached(database, also: [URL(fileURLWithPath: database.path + "-wal")]) {
         (OpenCodeDatabase.credentials(database) ?? []).compactMap { row in
           JSON.object(row.value).flatMap {
-            var login = AgentFiles.credential(row.integration, $0, source: "opencode:\(row.id)", agent: .opencode)
+            var login = AgentFiles.credential(row.integration, $0, source: "opencode:\(row.id)", agent: .opencode, now: now)
             login?.active = row.active
             return login
           }
@@ -99,15 +100,15 @@ actor LoginScanner {
       }
     } else {
       let file = folder.appending(path: "auth.json")
-      logins = cached(file) { read(file).map { AgentFiles.authJSON($0, agent: .opencode) } ?? [] }
+      logins = cached(file) { read(file).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
     }
     let sessions = processes.sessions(of: .opencode)
     return logins.map { $0.active ? with($0, sessions: sessions) : $0 }
   }
 
-  private func piLogins() -> [Login] {
+  private func piLogins(now: Date) -> [Login] {
     let file = Env.path(".pi/agent/auth.json")
-    return cached(file) { read(file).map { AgentFiles.authJSON($0, agent: .pi) } ?? [] }
+    return cached(file) { read(file).map { AgentFiles.authJSON($0, agent: .pi, now: now) } ?? [] }
       .map { with($0, sessions: processes.sessions(of: .pi)) }
   }
 
@@ -295,7 +296,11 @@ nonisolated enum Processes {
   /// Claude Code: `claude` from Homebrew or the native installer (`…/claude/versions/<v>`), or an npm install under
   /// node or bun that renames itself to `claude`, runs through a `claude` shim, or shows its package path.
   static func isClaude(path: String?, arguments: [String]) -> Bool {
-    if let path, path.contains("claude"),!path.hasSuffix("/node"), !path.hasSuffix("/bun") { return true }
+    if let path, !path.hasSuffix("/node"), !path.hasSuffix("/bun"),
+      (path as NSString).lastPathComponent == "claude" || path.contains("/claude/versions/")
+    {
+      return true
+    }
     if arguments.first == "claude" || arguments.dropFirst().first?.hasSuffix("/claude") == true { return true }
     return arguments.contains { $0.contains("/@anthropic-ai/claude-code/") }
   }

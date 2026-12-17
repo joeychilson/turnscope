@@ -7,20 +7,24 @@ nonisolated struct Wording: Sendable {
   let timeZone: TimeZone
   private let calendar: Calendar
   /// Whether "11 PM" can stand for "11:00 PM": not where the hour alone is a bare number, which would read as a date.
-  private let dropsWholeMinutes: Bool
+  /// Nil for `.autoupdatingCurrent`, so switching 12h/24h or locale in System Settings takes effect while running.
+  private let fixedDropsWholeMinutes: Bool?
 
-  static let current = Wording(locale: .autoupdatingCurrent, timeZone: .autoupdatingCurrent)
+  static let current = Wording(locale: .autoupdatingCurrent, timeZone: .autoupdatingCurrent, autoupdating: true)
 
   init(locale: Locale, timeZone: TimeZone) {
+    self.init(locale: locale, timeZone: timeZone, autoupdating: false)
+  }
+
+  private init(locale: Locale, timeZone: TimeZone, autoupdating: Bool) {
     self.locale = locale
     self.timeZone = timeZone
     var calendar = Calendar(identifier: .gregorian)
     calendar.locale = locale
     calendar.timeZone = timeZone
     self.calendar = calendar
-    let hourOnly = Date(timeIntervalSince1970: 82800).formatted(Date.FormatStyle(locale: locale, calendar: calendar,
-      timeZone: timeZone).hour())
-    dropsWholeMinutes = !hourOnly.allSatisfy(\.isNumber)
+    fixedDropsWholeMinutes = autoupdating ? nil : Self.canDropWholeMinutes(locale: locale, calendar: calendar,
+                                                                           timeZone: timeZone)
   }
 
   // MARK: Rows
@@ -287,7 +291,14 @@ nonisolated struct Wording: Sendable {
   private var style: Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone) }
 
   private func onHour(_ date: Date) -> Bool {
-    dropsWholeMinutes && calendar.component(.minute, from: date) == 0
+    guard calendar.component(.minute, from: date) == 0 else { return false }
+    return fixedDropsWholeMinutes ?? Self.canDropWholeMinutes(locale: locale, calendar: calendar, timeZone: timeZone)
+  }
+
+  private static func canDropWholeMinutes(locale: Locale, calendar: Calendar, timeZone: TimeZone) -> Bool {
+    let hourOnly = Date(timeIntervalSince1970: 82800).formatted(Date.FormatStyle(locale: locale, calendar: calendar,
+      timeZone: timeZone).hour())
+    return !hourOnly.allSatisfy(\.isNumber)
   }
 
   func nearestHour(_ date: Date) -> Date {

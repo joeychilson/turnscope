@@ -42,8 +42,9 @@ import Testing
       {"openrouter": {"type": "oauth", "access": "\(routerKey)", "refresh": "\(refresh)", "expires": 99999999999999999},
        "opencode-go": {"type": "api", "key": "\(goKey)"}}
       """.utf8)
-    var logins = [AgentFiles.claude(claude, source: "claude-code:Claude Code-credentials")!, AgentFiles.codex(codex)!]
-    logins += AgentFiles.authJSON(pi, agent: .pi)
+    var logins = [AgentFiles.claude(claude, source: "claude-code:Claude Code-credentials", now: now)!,
+                  AgentFiles.codex(codex, now: now)!]
+    logins += AgentFiles.authJSON(pi, agent: .pi, now: now)
     logins.append(Login(source: "antigravity", agent: .antigravity, provider: .google,
                         secret: Secret(csrf, issuer: .antigravity(port: 53_000))))
     for index in logins.indices { logins[index].sessions = [Int32(4_000 + index)] }

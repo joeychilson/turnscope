@@ -138,7 +138,7 @@ import SQLite3
                       "expires": 99999999999999999},
        "xai": {"type": "api", "key": "xai-1"}, "opencode-go": {"type": "api", "key": "sk-go-00000000000000"}}
       """.utf8)
-    let logins = AgentFiles.authJSON(pi, agent: .pi)
+    let logins = AgentFiles.authJSON(pi, agent: .pi, now: now)
     #expect(logins.map(\.provider) == [.opencodeGo, .openrouter])
     #expect(logins.map(\.source) == ["pi:opencode-go", "pi:openrouter"])
     #expect(logins.allSatisfy { $0.expires == nil && $0.provider.usesKeys })
@@ -146,7 +146,7 @@ import SQLite3
     #expect(AgentFiles.antigravityDaemon(daemon).map { [Int($0.pid), $0.port] } == [812, 53000])
     let ms = Int(now.timeIntervalSince1970 * 1000)
     let claude = Data(#"{"claudeAiOauth": {"accessToken": "t", "expiresAt": \#(ms - 9), "refreshTokenExpiresAt": \#(ms - 1)}}"#.utf8)
-    #expect(AgentFiles.claude(claude, source: "claude-code:x")?.condition(at: now) == .signInAgain)
+    #expect(AgentFiles.claude(claude, source: "claude-code:x", now: now)?.condition(at: now) == .signInAgain)
   }
 
   /// OpenCode's newest logins are read from its log, with or without the log's `-shm`, and nothing beside the database

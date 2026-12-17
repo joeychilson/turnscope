@@ -18,7 +18,7 @@ nonisolated enum Failure: Error, Equatable, Sendable {
 nonisolated enum Request {
   static let session = privateSession(timeout: 15, resource: 15, delegate: NoRedirects())
 
-  /// A session that keeps nothing: no cookies, cache or stored credentials (the update check's too).
+  /// A session that keeps nothing: no cookies, cache or stored credentials.
   static func privateSession(timeout: TimeInterval, resource: TimeInterval, delegate: URLSessionDelegate? = nil)
     -> URLSession
   {
@@ -100,7 +100,7 @@ nonisolated enum Request {
   }
 }
 
-/// Never follow a redirect: the 3xx comes back as the reply (a failure for a login; the answer for the update check).
+/// Never follow a redirect: the 3xx comes back as the reply, failing the request without forwarding the secret.
 nonisolated final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

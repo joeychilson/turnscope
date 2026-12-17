@@ -56,7 +56,7 @@ nonisolated enum Subprocess {
       }
       // Once it has exited, take only what's already written: a daemon it started may hold the pipe open for good.
       var poller = pollfd(fd: fds[0], events: Int16(POLLIN), revents: 0)
-      let wait = exited ? 0 : Int32(min(left, .milliseconds(20)).components.attoseconds / 1_000_000_000_000_000)
+      let wait: Int32 = exited ? 0 : max(Int32(min(left, .milliseconds(20)).components.attoseconds / 1_000_000_000_000_000), 1)
       guard poll(&poller, 1, wait) > 0 else {
         if exited { ended = true }
         continue

@@ -38,7 +38,7 @@ nonisolated struct Login: Sendable {
 nonisolated enum AgentFiles {
   /// Claude Code's keychain item or `.credentials.json`: `{"claudeAiOauth": {accessToken, expiresAt (ms),
   /// refreshTokenExpiresAt?, accountUuid?, organizationUuid?}}`.
-  static func claude(_ data: Data, source: String) -> Login? {
+  static func claude(_ data: Data, source: String, now: Date = Env.now()) -> Login? {
     guard let oauth = JSON.object(data)?.object("claudeAiOauth"), let token = oauth.string("accessToken") else {
       return nil
     }
@@ -46,42 +46,44 @@ nonisolated enum AgentFiles {
     if let account = oauth.string("accountUuid"), let org = oauth.string("organizationUuid") {
       login.accountID = "claude:\(org)/\(account)"
     }
-    login.expires = expiry(oauth["expiresAt"])
-    login.renewableUntil = expiry(oauth["refreshTokenExpiresAt"])
+    login.expires = expiry(oauth["expiresAt"], now: now)
+    login.renewableUntil = expiry(oauth["refreshTokenExpiresAt"], now: now)
     return login
   }
 
   /// Codex's `auth.json`: `{"tokens": {access_token, account_id?}}`, the access token a JWT naming the ChatGPT account,
   /// user, plan and email. An API-key login isn't a subscription.
-  static func codex(_ data: Data) -> Login? {
+  static func codex(_ data: Data, now: Date = Env.now()) -> Login? {
     guard let tokens = JSON.object(data)?.object("tokens"), let token = tokens.string("access_token") else { return nil }
-    return chatgpt(token: token, account: tokens.string("account_id"), source: "codex", agent: .codex)
+    return chatgpt(token: token, account: tokens.string("account_id"), source: "codex", agent: .codex, now: now)
   }
 
   /// OpenCode's and Pi's `auth.json`: `{"<integration>": {type, …}}`.
-  static func authJSON(_ data: Data, agent: Agent) -> [Login] {
+  static func authJSON(_ data: Data, agent: Agent, now: Date = Env.now()) -> [Login] {
     guard let root = JSON.object(data) else { return [] }
     let prefix = agent == .pi ? "pi" : "opencode"
     return root.keys.sorted().compactMap { name in
-      root.object(name).flatMap { credential(name, $0, source: "\(prefix):\(name)", agent: agent) }
+      root.object(name).flatMap { credential(name, $0, source: "\(prefix):\(name)", agent: agent, now: now) }
     }
   }
 
   /// One saved credential, OpenCode's or Pi's: `{type: "oauth", access, refresh, expires (ms), …}` or
   /// `{type: "api", key}`. Integrations Turnscope doesn't read are skipped.
-  static func credential(_ integration: String, _ value: JSONObject, source: String, agent: Agent) -> Login? {
+  static func credential(
+    _ integration: String, _ value: JSONObject, source: String, agent: Agent, now: Date = Env.now()
+  ) -> Login? {
     let oauth = value.string("type") == "oauth"
     switch integration {
     case "anthropic":
       guard oauth, let token = value.string("access") else { return nil }
       var login = Login(source: source, agent: agent, provider: .claude, secret: Secret(token, issuer: .anthropic))
-      login.expires = expiry(value["expires"])
+      login.expires = expiry(value["expires"], now: now)
       return login
     case "openai", "openai-codex", "codex":
       guard oauth, let token = value.string("access") else { return nil }
       let account = value.object("metadata")?.string("accountID") ?? value.string("accountId")
-      var login = chatgpt(token: token, account: account, source: source, agent: agent)
-      login.expires = expiry(value["expires"]) ?? login.expires
+      var login = chatgpt(token: token, account: account, source: source, agent: agent, now: now)
+      login.expires = expiry(value["expires"], now: now) ?? login.expires
       return login
     case "opencode-go", "openrouter":
       // Keys, though Pi saves OpenRouter's as an OAuth record whose far-future expiry means nothing.
@@ -113,7 +115,7 @@ nonisolated enum AgentFiles {
     return Data(base64Encoded: base64).flatMap(JSON.object)
   }
 
-  private static func chatgpt(token: String, account: String?, source: String, agent: Agent) -> Login {
+  private static func chatgpt(token: String, account: String?, source: String, agent: Agent, now: Date) -> Login {
     var login = Login(source: source, agent: agent, provider: .chatgpt, secret: Secret(token, issuer: .chatgpt))
     let payload = jwtPayload(token)
     let auth = payload?.object("https://api.openai.com/auth")
@@ -124,13 +126,13 @@ nonisolated enum AgentFiles {
     login.chatgptAccount = accountID
     login.email = Clean.text(payload?.object("https://api.openai.com/profile")?.string("email"), max: Clean.email)
     login.plan = auth?.string("chatgpt_plan_type").flatMap(ChatGPT.plan)
-    login.expires = expiry(payload?["exp"])
+    login.expires = expiry(payload?["exp"], now: now)
     return login
   }
 
   /// An expiry worth believing: a far-future or unparseable one is no expiry.
-  private static func expiry(_ value: Any?) -> Date? {
-    JSON.date(value).flatMap { abs($0.timeIntervalSinceNow) < 5 * 366 * 86400 ? $0 : nil }
+  private static func expiry(_ value: Any?, now: Date) -> Date? {
+    JSON.date(value).flatMap { abs($0.timeIntervalSince(now)) < 5 * 366 * 86400 ? $0 : nil }
   }
 }
 

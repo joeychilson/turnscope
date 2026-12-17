@@ -5,8 +5,7 @@ import ServiceManagement
 import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  /// Held for the app's life, let go only to hand over to an updated copy: while it's held, the command reads the
-  /// app's saved state and only this copy saves it.
+  /// Held for the app's life: while it's held, the command reads the app's saved state and only this copy saves it.
   private var lock: FileLock?
   private var engine: Engine?
   private var statusItem: StatusItem?
@@ -35,7 +34,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func start() async {
-    // A local in run() would also own the lock until app.run() returned, even after handOver cleared it.
     lock = await OneCopy.lock()
     guard lock != nil else {
       if !FileLock.isHeld(FileLock.app) { Self.cannotStart() }
@@ -64,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    if lock != nil { engine?.stop() }
+    engine?.stop()
   }
 
   private func watch(_ engine: Engine) {

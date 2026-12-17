@@ -33,6 +33,7 @@ import Observation
   /// The last scan's logins by where they were found. Secrets live here, in memory only.
   @ObservationIgnored private var found: [String: Login] = [:]
   @ObservationIgnored private var inFlight: Set<String> = []
+  @ObservationIgnored private var reads: [String: Task<Void, Never>] = [:]
   /// Accounts to read at once (a renewed token).
   @ObservationIgnored private var urgent: Set<String> = []
   @ObservationIgnored private var panelOpen = false
@@ -66,8 +67,15 @@ import Observation
   func stop() {
     loop?.cancel()
     sleeper?.cancel()
+    refreshTimer?.cancel()
+    reads.values.forEach { $0.cancel() }
     flush()
     loop = nil
+    sleeper = nil
+    refreshTimer = nil
+    reads.removeAll()
+    inFlight.removeAll()
+    if refreshing { refreshing = false }
   }
 
   /// One pass for the command and the limits tool: look for logins, read every account whose reading is older than a
@@ -75,9 +83,12 @@ import Observation
   func refreshOnce() async {
     guard !frozen else { return }
     await scan()
-    let reads = due(at: Env.now(), maxAge: Schedule.command)
+    let dueReads = due(at: Env.now(), maxAge: Schedule.command)
     await withTaskGroup(of: Void.self) { group in
-      for (id, login) in reads { group.addTask { await self.read(id, login) } }
+      for (id, login) in dueReads {
+        beginRead(id)
+        group.addTask { await self.finishRead(id, login) }
+      }
     }
     refreshSnapshot()
   }
@@ -139,7 +150,8 @@ import Observation
           nextScan = Env.now() + Schedule.scanEvery
         }
         for (id, login) in due(at: Env.now(), maxAge: panelOpen ? Schedule.panelOpen : nil) {
-          Task { await read(id, login) }
+          beginRead(id)
+          reads[id] = Task { await finishRead(id, login) }
         }
       }
       refreshSnapshot()
@@ -168,10 +180,14 @@ import Observation
     }
   }
 
-  private func read(_ id: String, _ login: Login) async {
+  /// Marks `id` in flight before yielding, so `nextWake()` never schedules an immediate wake for a read just started.
+  private func beginRead(_ id: String) {
     inFlight.insert(id)
     urgent.remove(id)
     updateRefreshing()
+  }
+
+  private func finishRead(_ id: String, _ login: Login) async {
     let checkIdentity = Schedule.checksIdentity(id, in: state, via: login.source, at: Env.now())
     let result: Result<Fetched, Failure>
     do {
@@ -180,6 +196,11 @@ import Observation
       result = .failure(error)
     }
     inFlight.remove(id)
+    reads.removeValue(forKey: id)
+    guard !Task.isCancelled else {
+      if inFlight.isEmpty { updateRefreshing() }
+      return
+    }
     updateRefreshing()
     let now = Env.now()
     state.settleClock(at: now)
