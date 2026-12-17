@@ -13,7 +13,7 @@ log=$(swift build --product Turnscope 2>&1) || { echo "$log" | grep -E "error" >
 sample="$(swift build --show-bin-path)/Turnscope"
 mise run build --release >/dev/null
 probe=build/bench-probe
-[[ $probe -nt .mise/bench-probe.swift ]] || swiftc -O -o $probe .mise/bench-probe.swift
+[[ $probe -nt Tools/bench-probe.swift ]] || swiftc -O -o $probe Tools/bench-probe.swift
 
 home=$(mktemp -d "${TMPDIR:-/tmp}/turnscope-bench.XXXXXX")
 export TURNSCOPE_HOME=$home

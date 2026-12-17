@@ -444,18 +444,13 @@ nonisolated extension Wording {
     switch phase {
     case .current: "Turnscope \(Env.version)"
     case .available(let version): "Turnscope \(version) is available"
-    case .downloading(let version): "Downloading Turnscope \(version)…"
-    case .verifying(let version): "Verifying Turnscope \(version)…"
     case .ready(let version): "Ready to update · \(version)"
-    case .restarting: "Restarting Turnscope…"
-    case .failed(let version): "Couldn't update to \(version)"
     }
   }
 
   func updateButton(_ action: Updates.Action) -> String {
     switch action {
     case .update: "Update"
-    case .download: "Download"
     case .restart: "Restart now"
     }
   }

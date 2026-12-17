@@ -173,7 +173,6 @@ nonisolated enum Diagnostics {
     }
     let notify = "early reset \(on(settings.notifyEarlyReset)), back \(on(settings.notifyBack)), "
       + "attention \(on(settings.notifyAttention))"
-    let check = state.updateCheck
     var lines: [String] = [
       "Turnscope \(Env.version) diagnostics",
       "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion), app \(appRunning ? "running" : "not running")",
@@ -182,8 +181,6 @@ nonisolated enum Diagnostics {
         + "update automatically \(on(settings.updateAutomatically))",
       "Installed: \(installed.isEmpty ? "none" : installed)",
       "Limits tool made: \(made.isEmpty ? "nothing" : made.joined(separator: ", "))",
-      "Update check: checked \(age(check.checkedAt)), failed \(age(check.failedAt)), "
-        + "latest \(check.latest ?? "unknown")",
       "",
       "Logins (\(state.logins.count)):",
     ]

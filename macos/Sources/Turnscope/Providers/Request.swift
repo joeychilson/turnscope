@@ -58,7 +58,7 @@ nonisolated enum Request {
     return data
   }
 
-  /// What a reply's status means, per agents-and-providers.md "Answers".
+  /// Maps an HTTP status and body to a provider failure.
   static func check(status: Int, headers: [AnyHashable: Any], body: Data, oauth: Bool, now: Date) throws(Failure) {
     switch status {
     case 200..<300:

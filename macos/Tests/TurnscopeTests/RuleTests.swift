@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Turnscope
 
-/// product.md's rules for urgency, the headline, sections, the menu bar and notices, through the snapshot and reducers.
+/// Rules for urgency, the headline, sections, the menu bar and notices, through the snapshot and reducers.
 @Suite struct RuleTests {
   // MARK: Urgency and headline
 

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The panel's measures, type and colours, from the design spec. Greys are opacities of black (light) and white (dark)
+/// The panel's measures, type and colours. Greys are opacities of black (light) and white (dark)
 /// on the menu material, so they land where the system's hierarchical styles do in a menu bar extra.
 nonisolated enum Theme {
   static let width: CGFloat = 340

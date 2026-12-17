@@ -23,7 +23,7 @@ struct SettingsPage: View {
         TopicRow(page: .accounts, symbol: "person.2", label: Wording.accounts,
                  value: (wording.accountsSummary(model.snapshot), false))
         SwitchRow(symbol: "power", label: Wording.openAtLogin, item: .openAtLogin, isOn: model.openAtLogin)
-        if model.updates.team != nil {
+        if model.updates.canUpdate {
           SwitchRow(symbol: "arrow.down.circle", label: Wording.updateAutomatically, item: .updateAutomatically,
                     isOn: model.settings.updateAutomatically)
         }
@@ -38,9 +38,6 @@ private struct SettingsFooter: View {
   var body: some View {
     let updates = model.updates
     HStack(spacing: 6) {
-      if updates.phase != .current && updates.action == nil {
-        ProgressView().controlSize(.mini).accessibilityHidden(true)
-      }
       Text(model.wording.updateLine(updates.phase))
         .foregroundStyle(updates.phase == .current ? Color.tertiaryText : Color.secondaryText)
         .lineLimit(1)

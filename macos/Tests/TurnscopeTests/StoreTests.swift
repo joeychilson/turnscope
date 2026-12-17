@@ -17,6 +17,26 @@ import Testing
     ((try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []).sorted()
   }
 
+  @Test func loadsLegacyStateWithUpdateCheckField() throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try write("""
+      {
+        "schema": 2,
+        "settings": { "menuBar": "most-urgent", "notifyEarlyReset": true, "notifyBack": false, "notifyAttention": true, "updateAutomatically": false },
+        "accounts": {},
+        "logins": {},
+        "madeConfig": {},
+        "updateCheck": { "checkedAt": "2026-12-17T05:00:00.000Z", "latest": "0.1.3" },
+        "installedAgents": ["claude-code"]
+      }
+      """)
+    let (loaded, store) = Store.load(url, now: now)
+    #expect(store.writable)
+    #expect(loaded.settings.menuBar == .mostUrgent)
+    #expect(loaded.settings.updateAutomatically == false)
+    #expect(loaded.installedAgents == [.claudeCode])
+  }
+
   @Test func roundTrips() throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let original = sample(at: now)

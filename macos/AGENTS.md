@@ -32,8 +32,7 @@
 
 ## Verification
 
-- `mise run verify`: zero-warning build + tests, under 10 s. `mise run test-full` adds the slow `hdiutil` tests
-  (`TURNSCOPE_SLOW_TESTS=1`).
+- `mise run verify`: zero-warning build + tests, under 10 s.
 - `mise run bench`: open latency, key-to-frame, idle CPU and wakeups, and memory of a release build. It puts the panel
   on screen, so run it while nobody is using the Mac. Its isolated home has no processes, keychain or network, so its
   idle figures are a floor: real idle is a real copy's, read by pid with `build/bench-probe usage <pid>`.

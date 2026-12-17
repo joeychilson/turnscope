@@ -9,10 +9,10 @@ folder) and `AGENTS.md`. Folders share no code.
 
 ## Contracts
 
-- `turnscope.app/download/<platform>` (`site/public/_redirects`) is where the page's download goes and where every
-  installed copy reads the newest version from: `…/releases/download/<platform>-v<version>/<file>`. Never move it,
-  and never point it at GitHub's "latest", which every platform shares. Only that platform's `mise run release`
-  moves it, once GitHub serves the file.
+- `turnscope.app/download/<platform>` (`site/public/_redirects`) is where the page's download goes (and how 0.1.x
+  copies bridge into Sparkle): `…/releases/download/<platform>-v<version>/<file>`. `turnscope.app/appcast.xml` is the
+  Sparkle 2 feed for macOS auto-updates. Never point either at GitHub's "latest", which every platform shares. Only
+  that platform's `mise run release` moves them, once GitHub serves the files.
 - Releases are tagged `<platform>-v<version>` in one GitHub repository.
 - A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys.
 - DNS stays on Cloudflare, and the turnscope.app record is DNS only: proxied, Cloudflare would keep old files for a year,

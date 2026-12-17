@@ -154,8 +154,6 @@ nonisolated extension State {
   mutating func settleClock(at now: Date) {
     func settle(_ date: inout Date?) { if let value = date, value > now { date = now } }
     settle(&firstScanAt)
-    settle(&updateCheck.checkedAt)
-    settle(&updateCheck.failedAt)
     for id in accounts.keys {
       guard var account = accounts[id] else { continue }
       let before = account
@@ -250,7 +248,7 @@ nonisolated extension State {
   }
 }
 
-/// When each account is read (product.md "Refreshing").
+/// Refresh intervals and floors for each account.
 nonisolated enum Schedule {
   static let inUse: TimeInterval = 60
   static let agentRunning: TimeInterval = 120

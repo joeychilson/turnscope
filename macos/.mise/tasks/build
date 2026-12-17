@@ -9,14 +9,16 @@ config=debug
 flags=(-c "$config")
 [[ $config == release ]] && flags+=(--arch arm64 --arch x86_64)
 
-log=$(swift build "${flags[@]}" --product Turnscope 2>&1) || { echo "$log" | grep -E "error|warning" >&2; exit 1; }
-if grep -q "warning:" <<<"$log"; then grep "warning:" <<<"$log" | sort -u >&2; exit 1; fi
+log=$(swift build "${flags[@]}" -Xswiftc -warnings-as-errors --product Turnscope 2>&1) || { echo "$log" | grep -E "error:|warning:" >&2 || echo "$log" >&2; exit 1; }
 
 version=$(sed -n 's/.*static let version = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
 bundle_id=$(sed -n 's/.*static let bundleID = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
+sparkle=.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework
+[[ -d $sparkle ]] || { echo "build: missing Sparkle.framework at $sparkle" >&2; exit 1; }
+
 app=build/Turnscope.app
 rm -rf "$app" "$app.dSYM"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 bin=$app/Contents/MacOS/Turnscope
 products=$(swift build "${flags[@]}" --show-bin-path)
 cp "$products/Turnscope" "$bin"
@@ -25,6 +27,12 @@ cp "$products/Turnscope" "$bin"
 if [[ $config == release ]]; then
   ditto "$products/Turnscope.dSYM" "$app.dSYM"
   strip -rSTx -no_code_signature_warning "$bin"
+fi
+
+# Embed Sparkle.framework and resolve it relative to the executable (works through ~/.local/bin/turnscope symlinks too).
+ditto "$sparkle" "$app/Contents/Frameworks/Sparkle.framework"
+if ! otool -l "$bin" | grep -q "@executable_path/../Frameworks"; then
+  install_name_tool -add_rpath @executable_path/../Frameworks "$bin"
 fi
 
 # Absolute paths: actool hands its work to a running ibtoold, maybe another checkout's, which reads relative ones there.
@@ -48,13 +56,29 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>SUFeedURL</key><string>https://turnscope.app/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>1VJMu87coMyLj40rkeAlPLasSpu5u0hzBcmiuQGji1A=</string>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUScheduledCheckInterval</key><integer>86400</integer>
 </dict>
 </plist>
 PLIST
 
-if [[ -n "${DEVELOPER_ID:-}" ]]; then
-  codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$app"
-else
-  codesign --force --sign - "$app"
-fi
+sign() {
+  if [[ -n "${DEVELOPER_ID:-}" ]]; then
+    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$@"
+  else
+    codesign --force --sign - "$@"
+  fi
+}
+
+# Sign Sparkle inside-out (never --deep): XPC helpers and Updater.app first, then framework, then app.
+fw="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
+sign "$fw/XPCServices/Installer.xpc"
+sign "$fw/XPCServices/Downloader.xpc"
+sign "$fw/Autoupdate"
+sign "$fw/Updater.app"
+sign "$app/Contents/Frameworks/Sparkle.framework"
+sign "$app"
+
 echo "Built $app ($config, $version)"

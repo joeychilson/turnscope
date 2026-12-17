@@ -15,7 +15,6 @@ nonisolated struct State: Codable, Equatable, Sendable {
   /// How many levels of each agent's config turning the limits tool on created (`LimitsTool`), so turning it off
   /// removes exactly those.
   var madeConfig: [Agent: Int] = [:]
-  var updateCheck = UpdateCheck()
   /// Sorted, so the file's bytes don't change from one save to the next.
   var installedAgents: [Agent] = []
   var firstScanAt: Date?
@@ -120,12 +119,6 @@ nonisolated struct NoticeMarks: Codable, Equatable, Sendable {
   /// While out: when it's due back. Cleared by the "back" notice.
   var outUntil: Date?
   var last: String?
-}
-
-nonisolated struct UpdateCheck: Codable, Equatable, Sendable {
-  var checkedAt: Date?
-  var failedAt: Date?
-  var latest: String?
 }
 
 /// One limit as its provider reported it: what's left, when it resets and how it counts toward the account.

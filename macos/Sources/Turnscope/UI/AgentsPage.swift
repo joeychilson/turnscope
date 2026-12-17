@@ -7,7 +7,7 @@ struct AgentsPage: View {
   @Environment(PanelModel.self) private var model
 
   var body: some View {
-    let onImage = model.updates.place == .diskImage
+    let onImage = model.updates.onDiskImage
     PageLayout(header: { PageHeader(title: Wording.agents) }, content: {
       VStack(alignment: .leading, spacing: 3) {
         if onImage { DiskImageNote().padding(.bottom, 4) }

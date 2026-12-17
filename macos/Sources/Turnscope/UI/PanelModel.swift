@@ -135,7 +135,7 @@ import SwiftUI
     case .settings:
       var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .topic(.notifications), .topic(.agents),
                            .topic(.accounts), .openAtLogin]
-      if updates.team != nil { items.append(.updateAutomatically) }
+      if updates.canUpdate { items.append(.updateAutomatically) }
       if updates.phase == .current { items.append(.copyDiagnostics) }
       if let action = updates.action { items.append(.update(action)) }
       return items
@@ -145,7 +145,7 @@ import SwiftUI
         ? [.back, .openNotificationSettings] : [.back] + NoticeEvent.Kind.allCases.map { .notify($0) }
     case .agents:
       // Nothing may point at a copy on its disk image.
-      guard updates.place != .diskImage else { return [.back] }
+      guard !updates.onDiskImage else { return [.back] }
       return [.back] + snapshot.installedAgents.map { .limitsTool($0) }
         + (commandLink.action != nil ? [.commandLink] : [])
     case .accounts:

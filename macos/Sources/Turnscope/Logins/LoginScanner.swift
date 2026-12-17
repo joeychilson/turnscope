@@ -264,7 +264,7 @@ nonisolated enum Processes {
     }
   }
 
-  /// What a process is, per agents-and-providers.md "Processes".
+  /// Classifies a process as an agent session, Antigravity's language server, or unrelated.
   static func classify(name: String, path: String?, arguments: [String]) -> ProcessKind? {
     let executable = path.map { ($0 as NSString).lastPathComponent } ?? name
     let first = arguments.dropFirst().first

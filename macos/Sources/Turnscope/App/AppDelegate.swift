@@ -53,10 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let (state, store) = Store.load()
     let engine = Engine(state: state, store: store, mode: .app)
     engine.post = { [notifier] in notifier.post($0) }
-    let updates = Updates(engine: engine, place: Updater.place(of: Bundle.main.bundleURL))
+    let updates = Updates(engine: engine)
     let panel = PanelController(model: PanelModel(engine: engine, updates: updates))
     updates.panelIsOpen = { [weak panel] in panel?.isOpen ?? false }
-    updates.handOver = { [weak self] in await self?.handOver() ?? false }
     statusItem = StatusItem(engine: engine, panel: panel)
     self.engine = engine
     engine.start()
@@ -65,7 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    // After a handover the new copy owns the state file.
     if lock != nil { engine?.stop() }
   }
 
@@ -84,32 +82,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
   }
-
-  /// Hands over to the copy an update just swapped in: saves, lets go of the lock, starts it as a new instance without
-  /// bringing it forward, and quits. If it can't start, takes the lock back and carries on.
-  private func handOver() async -> Bool {
-    guard let engine else { return false }
-    engine.stop()
-    lock = nil
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.createsNewApplicationInstance = true
-    configuration.activates = false
-    if let home = Env.isolatedHome { configuration.environment = ["TURNSCOPE_HOME": home] }
-    do {
-      _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
-    } catch {
-      guard let lock = FileLock.take(FileLock.app) else {
-        // Another copy started meanwhile and keeps running.
-        NSApp.terminate(nil)
-        return true
-      }
-      self.lock = lock
-      engine.start()
-      return false
-    }
-    NSApp.terminate(nil)
-    return true
-  }
 }
 
 /// Only one app runs at a time. A copy opened from anywhere but a disk image takes over from one still running off its
@@ -117,12 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum OneCopy {
   static func lock(at url: URL = FileLock.app) async -> FileLock? {
     if let lock = FileLock.take(url) { return lock }
-    guard Updater.place(of: Bundle.main.bundleURL) != .diskImage else { return nil }
+    guard !Updates.isDiskImage(Bundle.main.bundleURL) else { return nil }
     if let pid = FileLock.holder(url), let other = NSRunningApplication(processIdentifier: pid),
-      other.bundleIdentifier == Env.bundleID, let bundle = other.bundleURL, Updater.place(of: bundle) == .diskImage {
+      other.bundleIdentifier == Env.bundleID, let bundle = other.bundleURL, Updates.isDiskImage(bundle) {
       guard other.terminate() else { return nil }
     }
-    // Versions 0.1.0 and 0.1.1 hold the lock until they exit, just after launching their replacement.
+    // Wait briefly if a previous copy is finishing exit (during a Sparkle relaunch or upgrade from 0.1.x).
     for _ in 0..<100 {
       guard FileLock.isHeld(url) else { break }
       try? await Task.sleep(for: .milliseconds(50))

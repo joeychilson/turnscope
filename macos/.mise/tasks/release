@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Verify, build, sign, notarize, publish macos-v<version> on GitHub, and point turnscope.app/download/macos at it"
+#MISE description="Verify, build, sign, notarize, publish macos-v<version> on GitHub, and update turnscope.app downloads and Sparkle appcast"
 set -euo pipefail
 
 fail() { echo "release: $*" >&2; exit 1; }
@@ -16,6 +16,8 @@ NOTARY_PROFILE=${NOTARY_PROFILE:-turnscope}
 
 xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 ||
   fail "notary profile \"$NOTARY_PROFILE\" doesn't sign in (xcrun notarytool store-credentials)"
+security find-generic-password -s "https://sparkle-project.org" >/dev/null 2>&1 ||
+  fail "no Sparkle EdDSA signing key in login keychain (run Sparkle's generate_keys)"
 
 mise run verify
 mise run build --release
@@ -23,7 +25,7 @@ app=build/Turnscope.app
 out=build/release
 rm -rf "$out"
 mkdir -p "$out"
-# Keep debug symbols locally for crash reports; only the DMG is published.
+# Keep debug symbols locally for crash reports; DMG and Sparkle zip are published.
 ditto build/Turnscope.app.dSYM "$out/Turnscope.app.dSYM"
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
 bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
@@ -46,10 +48,13 @@ notarize() {
   fi
 }
 
-ditto -c -k --keepParent "$app" "$out/Turnscope.zip"
-notarize "$out/Turnscope.zip"
-rm "$out/Turnscope.zip"
+zip="$out/Turnscope.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+notarize "$zip"
 xcrun stapler staple -q "$app"
+# Re-archive after stapling so Sparkle installs an already-stapled Turnscope.app.
+rm "$zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -67,6 +72,12 @@ codesign --verify --strict --deep -R="$requirement and identifier \"$bundle_id\"
 spctl --assess --type open --context context:primary-signature "$dmg"
 spctl --assess --type execute "$app"
 
+sign_update=.build/artifacts/sparkle/Sparkle/bin/sign_update
+[[ -x $sign_update ]] || fail "missing Sparkle sign_update at $sign_update"
+ed_signature=$("$sign_update" -p "$zip")
+[[ -n $ed_signature ]] || fail "sign_update produced no signature"
+zip_length=$(stat -f %z "$zip")
+
 git push origin main
 tag="macos-v$version"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
@@ -74,30 +85,61 @@ repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 if gh release view "$tag" >/dev/null 2>&1; then
   echo "$tag is already on GitHub."
 else
-  gh release create "$tag" "$dmg" --title "Turnscope $version" --notes "Turnscope $version for macOS." --latest
+  gh release create "$tag" "$dmg" "$zip" --title "Turnscope $version" --notes "Turnscope $version for macOS." --latest
 fi
 
-url="https://github.com/$repo/releases/download/$tag/Turnscope.dmg"
-status=$(curl -s -o /dev/null -w '%{http_code}' -I "$url")
-[[ $status == 302 ]] || fail "GitHub answers $status for $url; the download stays where it was"
+dmg_url="https://github.com/$repo/releases/download/$tag/Turnscope.dmg"
+zip_url="https://github.com/$repo/releases/download/$tag/Turnscope.zip"
+for url in "$dmg_url" "$zip_url"; do
+  status=$(curl -s -o /dev/null -w '%{http_code}' -I "$url")
+  [[ $status == 302 ]] || fail "GitHub answers $status for $url; turnscope.app stays where it was"
+done
 
 site=../site
 redirects=$site/public/_redirects
-awk -v line="/download/macos $url 302" '
+awk -v line="/download/macos $dmg_url 302" '
   $1 == "/download/macos" { if (!done) print line; done = 1; next }
   { print }
   END { if (!done) print line }
 ' "$redirects" >"$redirects.new"
 mv "$redirects.new" "$redirects"
-if ! git diff --quiet -- "$redirects"; then
-  git commit -q -m "Send Mac downloads and update checks to $tag" -- "$redirects"
+
+appcast=$site/public/appcast.xml
+pub_date=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
+cat >"$appcast" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Turnscope</title>
+    <link>https://turnscope.app</link>
+    <description>Updates for Turnscope on macOS.</description>
+    <language>en</language>
+    <item>
+      <title>Turnscope $version</title>
+      <pubDate>$pub_date</pubDate>
+      <sparkle:version>$version</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <enclosure url="$zip_url" length="$zip_length" type="application/octet-stream" sparkle:edSignature="$ed_signature"/>
+    </item>
+  </channel>
+</rss>
+XML
+
+if [[ -n $(git status --porcelain -- "$redirects" "$appcast") ]]; then
+  git add "$redirects" "$appcast"
+  git commit -q -m "Point downloads and appcast at $tag"
   git push origin main
 fi
 (cd "$site" && mise run release)
 
 for _ in {1..10}; do
   location=$(curl -sI https://turnscope.app/download/macos | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
-  [[ $location == "$url" ]] && { echo "Published $tag; turnscope.app/download/macos points at it."; exit 0; }
+  feed=$(curl -fsS https://turnscope.app/appcast.xml 2>/dev/null || true)
+  if [[ $location == "$dmg_url" && $feed == *"$zip_url"* ]]; then
+    echo "Published $tag; turnscope.app/download/macos and appcast.xml point at it."
+    exit 0
+  fi
   sleep 3
 done
-fail "deployed, but turnscope.app/download/macos still points at ${location:-nothing}, not $url"
+fail "deployed, but turnscope.app did not reflect $tag in time"

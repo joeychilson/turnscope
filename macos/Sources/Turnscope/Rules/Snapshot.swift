@@ -391,7 +391,7 @@ nonisolated extension State {
   }
 }
 
-/// How fast a limit is going, and when it runs out at that pace (product.md "Pace").
+/// How fast a limit is going, and when it runs out at that pace.
 nonisolated enum Pace {
   /// Pace below this is too fast ("Over pace"); above `slow` is slow.
   static let tooFast = 0.9
