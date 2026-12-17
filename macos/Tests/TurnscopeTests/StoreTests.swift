@@ -64,6 +64,23 @@ import Testing
     #expect(files() == ["state.json"])
   }
 
+  @Test @MainActor func handoverSavesPendingChangesAndRejectsLateWrites() throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(url: url, writable: true)
+    let engine = Engine(state: State(), store: store, mode: .app)
+    engine.start()
+    engine.update { $0.settings.menuBar = .mostUrgent }
+    engine.stop()
+    #expect(Store.load(url).0.settings.menuBar == .mostUrgent)
+
+    var successor = engine.state
+    successor.settings.notifyBack = false
+    try store.save(successor)
+    engine.update { $0.settings.notifyAttention = false }
+    engine.flush()
+    #expect(Store.load(url).0 == successor)
+  }
+
   @Test func savesAtomically() throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = Store(url: url, writable: true)

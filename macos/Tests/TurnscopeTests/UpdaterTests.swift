@@ -56,6 +56,22 @@ import Testing
   #expect(Updater.requirement(team: "ABCDE12345").hasSuffix(#"leaf[subject.OU] = "ABCDE12345" and notarized"#))
 }
 
+@Test @MainActor func replacementWaitsForThePreviousCopyToExit() async throws {
+  let home = try TempHome()
+  let url = home.url.appending(path: "app.lock")
+  let previous = try #require(FileLock.take(url))
+  // The old app can finish quitting only after the new one gives the main actor back.
+  let quit = Task { @MainActor [previous = consume previous] in
+    withExtendedLifetime(previous) { #expect(FileLock.isHeld(url)) }
+  }
+  let replacement = await OneCopy.lock(at: url)
+  await quit.value
+  try withExtendedLifetime(replacement) {
+    try #require(replacement != nil)
+    #expect(FileLock.take(url) == nil)
+  }
+}
+
 @Test func copiesThatCantBeReplacedAreRecognised() throws {
   let home = try TempHome()
   try home.write("Apps/Turnscope.app/Contents/Info.plist", "")

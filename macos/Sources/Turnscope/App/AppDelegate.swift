@@ -13,22 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let notifier = Notifier()
   private var wake: NotificationCenter.ObservationToken?
 
-  /// Runs the app; returns if another copy keeps running, or once the person has been told this one can't.
   static func run() {
-    guard let lock = OneCopy.lock() else {
-      // No copy holds the lock: its folder can't be written, which no copy can run without.
-      if !FileLock.isHeld(FileLock.app) { cannotStart() }
-      return
-    }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let delegate = AppDelegate(lock: lock)
+    let delegate = AppDelegate()
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }
-  }
-
-  private init(lock: FileLock) {
-    self.lock = lock
   }
 
   private static func cannotStart() {
@@ -40,6 +30,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // Let Launch Services report a successful launch before waiting for the previous copy to quit.
+    Task { await start() }
+  }
+
+  private func start() async {
+    // A local in run() would also own the lock until app.run() returned, even after handOver cleared it.
+    lock = await OneCopy.lock()
+    guard lock != nil else {
+      if !FileLock.isHeld(FileLock.app) { Self.cannotStart() }
+      NSApp.terminate(nil)
+      return
+    }
     #if DEBUG
     // `TURNSCOPE_APPEARANCE=dark|light` dresses this copy alone, for captures.
     switch ProcessInfo.processInfo.environment["TURNSCOPE_APPEARANCE"] {
@@ -92,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.createsNewApplicationInstance = true
     configuration.activates = false
+    if let home = Env.isolatedHome { configuration.environment = ["TURNSCOPE_HOME": home] }
     do {
       _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
     } catch {
@@ -112,18 +115,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Only one app runs at a time. A copy opened from anywhere but a disk image takes over from one still running off its
 /// disk image (or App Translocation): it asks that copy to quit, and waits for it to save and let go of the lock.
 enum OneCopy {
-  static func lock() -> FileLock? {
-    if let lock = FileLock.take(FileLock.app) { return lock }
-    guard Updater.place(of: Bundle.main.bundleURL) != .diskImage, let pid = FileLock.holder(FileLock.app),
-      let other = NSRunningApplication(processIdentifier: pid), other.bundleIdentifier == Env.bundleID,
-      let url = other.bundleURL, Updater.place(of: url) == .diskImage, other.terminate()
-    else { return nil }
-    // Nothing is on screen yet, so waiting here holds nothing up.
-    for _ in 0..<100 {
-      usleep(50_000)
-      if let lock = FileLock.take(FileLock.app) { return lock }
+  static func lock(at url: URL = FileLock.app) async -> FileLock? {
+    if let lock = FileLock.take(url) { return lock }
+    guard Updater.place(of: Bundle.main.bundleURL) != .diskImage else { return nil }
+    if let pid = FileLock.holder(url), let other = NSRunningApplication(processIdentifier: pid),
+      other.bundleIdentifier == Env.bundleID, let bundle = other.bundleURL, Updater.place(of: bundle) == .diskImage {
+      guard other.terminate() else { return nil }
     }
-    return nil
+    // Versions 0.1.0 and 0.1.1 hold the lock until they exit, just after launching their replacement.
+    for _ in 0..<100 {
+      guard FileLock.isHeld(url) else { break }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return FileLock.take(url)
   }
 }
 

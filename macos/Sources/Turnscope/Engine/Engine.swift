@@ -65,9 +65,9 @@ import Observation
 
   func stop() {
     loop?.cancel()
-    loop = nil
     sleeper?.cancel()
     flush()
+    loop = nil
   }
 
   /// One pass for the command and the limits tool: look for logins, read every account whose reading is older than a
@@ -83,6 +83,8 @@ import Observation
   }
 
   func flush() {
+    // A suspended read or config change can finish after handover. Only the new app may save then.
+    guard mode == .command || loop != nil else { return }
     saving?.cancel()
     saving = nil
     guard store.writable, state != saved else { return }
@@ -133,6 +135,7 @@ import Observation
       if !frozen {
         if Env.now() >= nextScan {
           await scan()
+          guard !Task.isCancelled else { return }
           nextScan = Env.now() + Schedule.scanEvery
         }
         for (id, login) in due(at: Env.now(), maxAge: panelOpen ? Schedule.panelOpen : nil) {
@@ -214,7 +217,7 @@ import Observation
   }
 
   private func scheduleSave() {
-    guard mode == .app, saving == nil else { return }
+    guard mode == .app, loop != nil, saving == nil else { return }
     saving = Task {
       guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
       saving = nil
