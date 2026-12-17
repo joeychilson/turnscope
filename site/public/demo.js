@@ -73,11 +73,12 @@ function countdown(a) {
 }
 function limit(l) {
   const kind = l.left === 0 ? ' is-out' : l.runsOut ? ' is-low' : '';
-  const mark = timeShare(l) != null && l.left < 100 ? `<u style="--t:${(timeShare(l) * 100).toFixed(1)}%"></u>` : '';
+  const hasTick = timeShare(l) != null && l.left < 100;
+  const barAttr = hasTick ? ` style="--t:${(timeShare(l) * 100).toFixed(1)}%"` : '';
   const reset = resetDate(l) ? `${l.left === 0 ? 'Back' : 'Resets'} ${when(l.resets)}` : '';
   const pace = l.runsOut ? `<em>${runsOutIn(l)}</em>` : l.overPace ? '<span>Over pace</span>' : '';
   return `<div class="lim${kind}"><div class="lim-top"><b>${l.name}</b><span>${left(l)}</span></div>`
-    + `<div class="lim-bar"><i style="--w:${(share(l) * 100).toFixed(1)}%"></i>${mark}</div>`
+    + `<div class="lim-bar"${barAttr}><span><i style="--w:${(share(l) * 100).toFixed(1)}%"></i></span>${hasTick ? '<u></u>' : ''}</div>`
     + (reset || pace ? `<div class="lim-foot">${reset || '<span></span>'}${pace}</div>` : '') + '</div>';
 }
 function account(a, open) {

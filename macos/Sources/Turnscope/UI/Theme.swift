@@ -23,6 +23,8 @@ nonisolated enum Theme {
   static let bottomRoom: CGFloat = 12
   /// How far a scrolling page fades out at an edge it goes on past.
   static let edgeFade: CGFloat = 18
+  /// Turnscope's 12° forward slant (`tan(12°)`), shared with the mark and site.
+  static let slant: CGFloat = tan(12 * .pi / 180)
 
   // Type
   static let title = Font.system(size: 13, weight: .semibold)

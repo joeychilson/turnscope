@@ -215,7 +215,8 @@ h2 {
   content: "";
   width: 8px;
   height: 16px;
-  transform: skew(-20deg);
+  border-radius: 1px;
+  transform: skew(-12deg);
   background: #ff4826;
   box-shadow: 12px 0 #ff8531, 24px 0 #ffcc5c;
   margin-right: 24px;
@@ -347,10 +348,14 @@ main h2 + p {
 .lim.is-out { --tint: var(--red); }
 .lim-top span { color: var(--p2); }
 :is(.is-low, .is-out) .lim-top span, .lim-foot em { color: var(--tint); }
-.lim-bar { position: relative; height: 10px; margin-top: 4px; }
-.lim-bar::before { content: ""; position: absolute; inset: 3px 0; border-radius: 2px; background: var(--track); }
-.lim-bar i { position: absolute; top: 3px; left: 0; height: 4px; min-width: 4px; width: var(--w); border-radius: 2px; background: var(--tint); }
-.lim-bar u { position: absolute; inset: 0 auto; left: calc(var(--t) - .75px); width: 1.5px; background: var(--tick); }
+.lim-bar { position: relative; height: 10px; margin: 4px .5px 0; transform: skewX(-12deg); }
+.lim-bar span { position: absolute; inset: 3px 0; border-radius: .75px; background: var(--track); }
+.lim-bar[style] { --tx: clamp(1.8px, var(--t), calc(100% - 1.8px)); }
+.lim-bar[style] span {
+  mask-image: linear-gradient(to right, #000 0 calc(var(--tx) - 1.25px), transparent calc(var(--tx) - 1.25px) calc(var(--tx) + 1.25px), #000 calc(var(--tx) + 1.25px) 100%);
+}
+.lim-bar i { position: absolute; inset: 0 auto 0 0; min-width: 4px; width: var(--w); border-radius: .75px; background: var(--tint); }
+.lim-bar u { position: absolute; inset: 0 auto; left: calc(var(--tx) - .75px); width: 1.5px; border-radius: .5px; background: var(--tick); }
 .lim-foot { margin-top: 2px; font-size: 11px; color: var(--p2); }
 .lim-foot em { font-style: normal; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; padding-top: 6px; font-size: 12px; line-height: 14px; }

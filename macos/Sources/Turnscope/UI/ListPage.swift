@@ -333,13 +333,31 @@ struct LimitBar: View {
 
   var body: some View {
     Canvas { context, size in
-      let track = CGRect(x: 0, y: (size.height - 4) / 2, width: size.width, height: 4)
-      context.fill(Path(roundedRect: track, cornerRadius: 2), with: .color(.track))
-      let left = CGRect(x: 0, y: track.minY, width: max(4, size.width * share), height: 4)
-      context.fill(Path(roundedRect: left, cornerRadius: 2), with: .color(fill))
+      let barHeight: CGFloat = 4
+      let barCorner: CGFloat = 0.75
+      let tickWidth: CGFloat = 1.5
+      let tickCorner: CGFloat = 0.5
+      let midY = size.height / 2
+      let barInset = (barHeight / 2) * Theme.slant
+      let trackWidth = max(size.width - barHeight * Theme.slant, 0)
+      let track = CGRect(x: barInset, y: midY - barHeight / 2, width: trackWidth, height: barHeight)
+      let fillWidth = min(max(4, trackWidth * min(max(share, 0), 1)), trackWidth)
+      let filled = CGRect(x: barInset, y: track.minY, width: fillWidth, height: barHeight)
+
+      // Shear around midY so track, fill and pace marker stay strictly parallel at 12° on one horizontal scale.
+      context.concatenate(CGAffineTransform(a: 1, b: 0, c: -Theme.slant, d: 1, tx: Theme.slant * midY, ty: 0))
+      context.fill(Path(roundedRect: track, cornerRadius: barCorner), with: .color(.track))
+      context.fill(Path(roundedRect: filled, cornerRadius: barCorner), with: .color(fill))
+
       if let timeShare {
-        let x = min(max(size.width * timeShare, 0.75), size.width - 0.75)
-        context.fill(Path(CGRect(x: x - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.tick))
+        let tickMargin = midY * Theme.slant + tickWidth / 2
+        let x = min(max(barInset + trackWidth * timeShare, tickMargin), size.width - tickMargin)
+        var cutout = context
+        cutout.blendMode = .destinationOut
+        cutout.fill(Path(CGRect(x: x - tickWidth / 2 - 0.5, y: track.minY - 0.5, width: tickWidth + 1,
+                                height: barHeight + 1)), with: .color(.black))
+        let tick = CGRect(x: x - tickWidth / 2, y: 0, width: tickWidth, height: size.height)
+        context.fill(Path(roundedRect: tick, cornerRadius: tickCorner), with: .color(.tick))
       }
     }
     .frame(height: 10)
