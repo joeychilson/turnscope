@@ -1,32 +1,31 @@
 {
   "fill": {
     "linear-gradient": [
-      "srgb:0.17000,0.18500,0.22000,1.00000",
-      "srgb:0.07000,0.07800,0.09400,1.00000"
+      "srgb:0.09412,0.16471,0.31765,1.00000",
+      "srgb:0.03529,0.05882,0.16863,1.00000"
     ]
   },
   "groups": [
     {
       "layers": [
         {
-          "image-name": "Left.svg",
-          "name": "Left",
+          "image-name": "Streaks.svg",
+          "name": "Streaks",
           "glass": true
         },
         {
-          "image-name": "Track.svg",
-          "name": "Track",
-          "glass": true,
-          "opacity": 0.3
+          "image-name": "T.svg",
+          "name": "T",
+          "glass": true
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.5
+        "opacity": 0.3
       },
       "translucency": {
         "enabled": true,
-        "value": 0.5
+        "value": 0.14
       }
     }
   ],

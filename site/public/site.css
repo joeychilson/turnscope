@@ -53,7 +53,7 @@ button { color: inherit; font: inherit; cursor: pointer; border: 0; padding: 0; 
   font-weight: 750;
   letter-spacing: -.045em;
 }
-.brand svg { width: 34px; height: 34px; fill: var(--orange); }
+.brand svg { width: 34px; height: 34px; }
 .github { gap: 10px; }
 .hero {
   display: grid;

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <g transform="matrix(1 0 -.21256 1 11.0531 0)">
+    <rect x="60" y="26" width="4" height="13" rx=".55" fill="#ffcc5c"/>
+    <rect x="66" y="26" width="4" height="13" rx=".55" fill="#ff8531"/>
+    <rect x="72" y="26" width="4" height="13" rx=".55" fill="#ff4826"/>
+  </g>
+</svg>
