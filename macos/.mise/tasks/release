@@ -76,6 +76,7 @@ sign_update=.build/artifacts/sparkle/Sparkle/bin/sign_update
 [[ -x $sign_update ]] || fail "missing Sparkle sign_update at $sign_update"
 ed_signature=$("$sign_update" -p "$zip")
 [[ -n $ed_signature ]] || fail "sign_update produced no signature"
+"$sign_update" --verify "$zip" "$ed_signature" >/dev/null || fail "sign_update failed to verify $zip"
 zip_length=$(stat -f %z "$zip")
 
 git push origin main
