@@ -55,7 +55,7 @@ import Testing
   static func populated() -> State {
     var state = State()
     let found = logins()
-    _ = state.apply(Scan(logins: found, installed: Agent.allCases), at: now)
+    state.apply(Scan(logins: found, installed: Agent.allCases), at: now)
     for login in found {
       guard let id = state.logins[login.source]?.accountID else { continue }
       let fetched = Fetched(limits: [percent("weekly", 40, resetIn: 2 * day, window: 7 * day)],

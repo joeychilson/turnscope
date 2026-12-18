@@ -191,7 +191,10 @@ nonisolated struct Wording: Sendable {
   /// "18% left (5-hour), running low", "out (5-hour), back in 1h 20m".
   func brief(_ row: Row, at now: Date) -> String {
     guard let headline = row.headlineLimit else { return Self.statusText(row.status ?? .noReading) }
-    if let back = row.backAt { return "out (\(headline.limit.name)), back in \(span(back.timeIntervalSince(now)))" }
+    if row.isOut {
+      if let back = row.backAt { return "out (\(headline.limit.name)), back in \(span(back.timeIntervalSince(now)))" }
+      return "out (\(headline.limit.name))"
+    }
     let text = "\(remaining(headline.limit)) (\(headline.limit.name))"
     return row.urgency == .low ? text + ", running low" : text
   }

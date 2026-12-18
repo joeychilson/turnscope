@@ -43,7 +43,7 @@ nonisolated enum SampleState {
     }
     func add(_ id: String, _ provider: Provider, plan: String? = nil, email: String? = nil, team: String? = nil,
              key: String? = nil, nickname: String? = nil, hidden: Bool = false, readAgo: TimeInterval? = 30,
-             limits: [Limit] = [], outcome: FetchState.Outcome? = .ok, edit: (inout Account) -> Void = { _ in }) {
+             limits: [Limit] = [], edit: (inout Account) -> Void = { _ in }) {
       var account = Account(provider: provider)
       account.plan = plan
       account.email = email
@@ -52,19 +52,24 @@ nonisolated enum SampleState {
       account.nickname = nickname
       account.hidden = hidden
       if let readAgo, !limits.isEmpty { account.reading = Reading(at: now - readAgo, limits: limits) }
-      account.fetch.outcome = outcome
-      account.fetch.lastTry = outcome == nil ? nil : now - (readAgo ?? 30)
-      account.fetch.lastReached = account.fetch.lastTry
+      account.fetch.lastReached = readAgo.map { now - $0 }
       account.identityCheckedAt = now - hour
       edit(&account)
       state.accounts[id] = account
     }
     func hold(_ source: String, _ agent: Agent, _ provider: Provider, _ account: String, active: Bool = true,
-              present: Bool = true, condition: LoginRecord.Condition = .valid, refusals: Int = 0,
-              sessions: [Int32] = []) {
-      state.logins[source] = LoginRecord(
-        agent: agent, provider: provider, fingerprint: Secret.fingerprint(of: source), accountID: account,
-        active: active, present: present, condition: condition, refusals: refusals, sessions: sessions)
+              present: Bool = true, condition: LoginRecord.Condition = .valid,
+              rejection: CredentialState.Rejection = .none, transport: CredentialState.Transport? = .ok,
+              failures: Int = 0, sessions: [Int32] = []) {
+      let binding: LoginRecord.Binding = account.contains(":~") ? .placeholder(account) : .confirmed(account)
+      let record = LoginRecord(
+        agent: agent, provider: provider, fingerprint: Secret.fingerprint(of: source), binding: binding,
+        active: active, present: present, condition: condition, sessions: sessions)
+      state.logins[source] = record
+      if transport != nil || rejection != .none || failures > 0 {
+        state.credentials[record.credentialKey] = CredentialState(
+          rejection: rejection, lastTry: now - 30, transport: transport, failures: failures)
+      }
       state.accounts[account]?.lastAgents = Agent.allCases.filter { agent == $0 }
     }
 
@@ -99,11 +104,10 @@ nonisolated enum SampleState {
       percent("primary_window", "5-hour", left: 100, reset: nil, window: 5 * hour),
       percent("secondary_window", "Weekly", left: 81, reset: 3 * day, window: 7 * day),
     ]) { account in
-      account.fetch.outcome = .paused
       account.fetch.pausedAt = now - minute
       account.fetch.pauseLength = 5 * minute
     }
-    hold("codex", .codex, .chatgpt, "chatgpt:acct-plus/user-alex")
+    hold("codex", .codex, .chatgpt, "chatgpt:acct-plus/user-alex", transport: .paused)
 
     add("opencode-go:5d41402abc4b2a76", .opencodeGo, key: "sk-…9f3c", limits: [
       percent("rolling", "5-hour", left: 100, reset: 2 * hour, window: 5 * hour, rolling: true),
@@ -152,24 +156,23 @@ nonisolated enum SampleState {
     hold("opencode:cred-openai-pro", .opencode, .chatgpt, "chatgpt:acct-pro/user-alex", active: false)
 
     // Needs attention: a key refused twice while Pi runs, and a Claude Code login that can't be renewed.
-    add("openrouter:a94a8fe5ccb19ba6", .openrouter, key: "sk-or-v1-…4f2a", readAgo: nil, outcome: .refused) {
-      $0.fetch.failures = 2
-    }
-    hold("pi:openrouter", .pi, .openrouter, "openrouter:a94a8fe5ccb19ba6", refusals: 2, sessions: [42001])
-    add("claude:org-z/acct-z", .claude, plan: "Pro", email: "sam@lab.example", readAgo: nil, outcome: nil)
+    add("openrouter:a94a8fe5ccb19ba6", .openrouter, key: "sk-or-v1-…4f2a", readAgo: nil)
+    hold("pi:openrouter", .pi, .openrouter, "openrouter:a94a8fe5ccb19ba6", rejection: .refused(2), transport: .failed,
+         failures: 2, sessions: [42001])
+    add("claude:org-z/acct-z", .claude, plan: "Pro", email: "sam@lab.example", readAgo: nil)
     hold("claude-code:Claude Code-credentials-9c0d1e2f", .claudeCode, .claude, "claude:org-z/acct-z",
-         condition: .signInAgain)
+         condition: .signInAgain, transport: nil)
 
     // No reading yet: each status a row can show.
-    add("claude:~e3b0c44298fc1c14", .claude, readAgo: nil, outcome: nil)
-    hold("opencode:cred-anthropic", .opencode, .claude, "claude:~e3b0c44298fc1c14")
-    add("claude:~2c26b46b68ffc68f", .claude, readAgo: nil, outcome: .expired)
+    add("claude:~e3b0c44298fc1c14", .claude, readAgo: nil)
+    hold("opencode:cred-anthropic", .opencode, .claude, "claude:~e3b0c44298fc1c14", transport: nil)
+    add("claude:~2c26b46b68ffc68f", .claude, readAgo: nil)
     hold("claude-code:Claude Code-credentials-3a4b5c6d", .claudeCode, .claude, "claude:~2c26b46b68ffc68f",
-         condition: .expired)
-    add("chatgpt:acct-x/user-x", .chatgpt, plan: "Plus", email: "jo@home.example", readAgo: nil, outcome: .offline)
-    hold("pi:openai-codex", .pi, .chatgpt, "chatgpt:acct-x/user-x")
-    add("opencode-go:fcde2b2edba56bf4", .opencodeGo, key: "sk-…77aa", readAgo: nil, outcome: .failed)
-    hold("opencode:cred-go-2", .opencode, .opencodeGo, "opencode-go:fcde2b2edba56bf4")
+         condition: .expired, rejection: .expired, transport: .failed)
+    add("chatgpt:acct-x/user-x", .chatgpt, plan: "Plus", email: "jo@home.example", readAgo: nil)
+    hold("pi:openai-codex", .pi, .chatgpt, "chatgpt:acct-x/user-x", transport: .offline)
+    add("opencode-go:fcde2b2edba56bf4", .opencodeGo, key: "sk-…77aa", readAgo: nil)
+    hold("opencode:cred-go-2", .opencode, .opencodeGo, "opencode-go:fcde2b2edba56bf4", transport: .failed)
 
     // Hidden: a spent key and an old Claude Pro, neither signed in anywhere now.
     add("openrouter:9f86d081884c7d65", .openrouter, key: "sk-or-v1-…b0c1", hidden: true, readAgo: 2 * day, limits: [
@@ -201,7 +204,7 @@ nonisolated enum SampleState {
       account.email = "alex@studio.dev"
       state.accounts[id] = account
       state.logins[source] = LoginRecord(agent: agent, provider: provider, fingerprint: Secret.fingerprint(of: source),
-                                         accountID: id)
+                                         binding: .confirmed(id))
     }
     return state
   }

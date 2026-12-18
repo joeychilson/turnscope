@@ -49,8 +49,13 @@ nonisolated extension Wording {
     }
     guard let headline = row.headlineLimit else { return "\(name(row))." }
     var facts: [String] = []
-    if let back = row.backAt {
-      facts.append("out, back \(moment(back, from: now))")
+    if row.isOut {
+      if let back = row.backAt {
+        facts.append("out, back \(moment(back, from: now))")
+      } else {
+        facts.append("out")
+        facts.append("\(remaining(headline.limit)) (\(headline.limit.name))")
+      }
     } else {
       facts.append(row.inUse ? "in use" : "ready")
       if row.urgency == .low { facts.append("running low") }
@@ -186,23 +191,26 @@ nonisolated enum Diagnostics {
     ]
     let order = { (login: LoginRecord) in "\(login.agent.rawValue) \(login.provider.rawValue)" }
     for login in state.logins.values.sorted(by: { order($0) < order($1) }) {
+      let cred = state.credential(for: login)
       var facts = [login.agent.rawValue, login.provider.rawValue, login.condition.rawValue]
       if !login.active { facts.append("inactive") }
       if !login.present { facts.append("not running") }
-      if login.refusals > 0 { facts.append("refused \(login.refusals)x") }
-      if login.identityUnconfirmed { facts.append("identity unconfirmed") }
+      if cred.rejection == .expired { facts.append("server expired") }
+      if cred.refusalCount > 0 { facts.append("refused \(cred.refusalCount)x") }
+      if login.binding.isProvisional { facts.append("identity provisional") }
       facts.append("\(login.sessions.count) sessions")
-      if login.accountID.contains(":~") { facts.append("placeholder") }
+      if login.binding.isPlaceholder { facts.append("placeholder") }
       lines.append("  " + facts.joined(separator: ", "))
     }
     lines += ["", "Accounts (\(state.accounts.count), \(snapshot.rows.count) listed):"]
     for row in snapshot.rows {
       guard let account = state.accounts[row.id] else { continue }
+      let cred = state.preferredLogin(of: row.id).map(state.credential(for:))
       var facts = [row.provider.rawValue, row.plan ?? "no plan", row.section.rawValue, "urgency \(row.urgency)"]
       facts.append("reading \(age(row.readingAt))" + (row.stale ? " (stale)" : ""))
       facts.append("\(row.limits.count) limits")
-      facts.append("last try \(age(account.fetch.lastTry)): \(account.fetch.outcome?.rawValue ?? "none")")
-      if account.fetch.failures > 0 { facts.append("\(account.fetch.failures) failures") }
+      facts.append("last try \(age(cred?.lastTry)): \(cred?.transport?.rawValue ?? "none")")
+      if let failures = cred?.failures, failures > 0 { facts.append("\(failures) failures") }
       if let until = row.pausedUntil { facts.append("paused \(Int(until.timeIntervalSince(now)))s") }
       if row.inUse { facts.append("in use, \(row.sessions) sessions") }
       if account.nickname != nil { facts.append("nicknamed") }

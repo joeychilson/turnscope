@@ -15,44 +15,34 @@ nonisolated struct NoticeEvent: Equatable, Sendable {
 nonisolated extension State {
   static let historySpan: TimeInterval = 3600
 
-  /// Takes in what a scan found. Returns the accounts whose token was renewed: they're read at once.
-  mutating func apply(_ scan: Scan, at now: Date) -> Set<String> {
+  /// Takes in what a scan found. New credentials start with no backoff or refusal history automatically.
+  mutating func apply(_ scan: Scan, at now: Date) {
     installedAgents = scan.installed
     firstScanAt = firstScanAt ?? now
-    var renewed: Set<String> = []
     var next: [String: LoginRecord] = [:]
     for login in scan.logins {
       let old = logins[login.source]
       let fingerprint = login.fingerprint
-      let sameSecret = old?.fingerprint == fingerprint ? old : logins.values.first { $0.fingerprint == fingerprint }
-      var unconfirmed = sameSecret?.identityUnconfirmed ?? false
-      let accountID: String
-      if login.provider.usesKeys, let known = sameSecret?.accountID {
-        accountID = known  // a key folded into another subscription stays folded
+      let sameSecret = (old?.provider == login.provider && old?.fingerprint == fingerprint)
+        ? old
+        : logins.values.first { $0.provider == login.provider && $0.fingerprint == fingerprint }
+      let binding: LoginRecord.Binding
+      if login.provider.usesKeys, let known = sameSecret?.binding {
+        binding = known  // a key folded into another subscription stays folded
       } else if let named = login.accountID {
-        accountID = named
-        unconfirmed = false
-      } else if let known = sameSecret?.accountID {
-        accountID = known
-      } else if let previous = old?.accountID {
-        // A new token in the same place is likely the same account, but only the provider can say so.
-        accountID = previous
-        unconfirmed = true
+        binding = .confirmed(named)
+      } else if let known = sameSecret?.binding {
+        binding = known
+      } else if let previous = old, previous.provider == login.provider, !previous.binding.isPlaceholder {
+        // A new token in the same slot is likely the same confirmed account, but only the provider can confirm it.
+        binding = .provisional(previous.accountID)
       } else {
-        accountID = "\(login.provider.rawValue):~\(fingerprint)"
+        binding = .placeholder("\(login.provider.rawValue):~\(fingerprint)")
       }
-      if let old, old.fingerprint != fingerprint {
-        renewed.insert(accountID)
-        if accounts[accountID]?.fetch.outcome == .expired || accounts[accountID]?.fetch.outcome == .refused {
-          accounts[accountID]?.fetch.outcome = nil
-          accounts[accountID]?.fetch.failures = 0
-        }
-      }
+      let accountID = binding.accountID
       next[login.source] = LoginRecord(
-        agent: login.agent, provider: login.provider, fingerprint: fingerprint, accountID: accountID,
-        active: login.active, present: true, condition: login.condition(at: now),
-        refusals: old?.fingerprint == fingerprint ? old?.refusals ?? 0 : 0, sessions: login.sessions,
-        identityUnconfirmed: unconfirmed)
+        agent: login.agent, provider: login.provider, fingerprint: fingerprint, binding: binding,
+        active: login.active, present: true, condition: login.condition(at: now), sessions: login.sessions)
       var account = accounts[accountID] ?? Account(provider: login.provider)
       account.email = account.email ?? login.email
       account.plan = account.plan ?? login.plan
@@ -66,12 +56,10 @@ nonisolated extension State {
       next["antigravity"] = closed
     }
     logins = next
-    for (id, records) in Dictionary(grouping: logins.values, by: \.accountID) {
-      let held = Set(records.map(\.agent))
-      accounts[id]?.lastAgents = Agent.allCases.filter(held.contains)
-    }
-    accounts = accounts.filter { id, account in account.reading != nil || logins.values.contains { $0.accountID == id } }
-    return renewed
+    let liveCredentials = Set(logins.values.map(\.credentialKey))
+    credentials = credentials.filter { liveCredentials.contains($0.key) }
+    refreshLastAgents()
+    pruneAccounts()
   }
 
   /// Takes in one read of an account through one login. `notices` is false for the command, which never posts and
@@ -79,71 +67,109 @@ nonisolated extension State {
   mutating func apply(
     _ result: Result<Fetched, Failure>, for accountID: String, via source: String, at now: Date, notices: Bool
   ) -> [NoticeEvent] {
-    guard var account = accounts[accountID] else { return [] }
-    account.fetch.lastTry = now
+    guard let login = logins[source], login.accountID == accountID, accounts[accountID] != nil else { return [] }
+    let credKey = login.credentialKey
+    var cred = credentials[credKey] ?? CredentialState()
+    cred.lastTry = now
+
+    var effective = result
+    // A provisional token on a confirmed account must be confirmed by the provider before its usage can land
+    // (except `agy`, which has no identity endpoint).
+    if case .success(let fetched) = result, login.binding.isProvisional, login.fingerprint != "agy",
+      fetched.identity?.accountID == nil
+    {
+      effective = .failure(.failed)
+    }
+
     var events: [NoticeEvent] = []
-    switch result {
+    switch effective {
     case .success(let fetched):
-      account.fetch = FetchState(lastTry: now, lastReached: now, outcome: .ok)
-      logins[source]?.refusals = 0
-      var id = accountID
+      credentials[credKey] = CredentialState(rejection: .none, lastTry: now, transport: .ok, failures: 0)
+
+      // 1. Resolve the destination account ID before mutating any account.
+      var targetID = accountID
+      if let named = fetched.identity?.accountID {
+        targetID = named
+      } else if let subscription = fetched.subscription,
+        let shared = sharedSubscription(subscription, besides: accountID)
+      {
+        targetID = shared
+      }
+
+      // 2. Reconcile accounts and logins: fold placeholders or shared OpenCode Go keys; rebind provisional mismatches
+      // without touching the old confirmed account.
+      if targetID != accountID {
+        if login.binding.isPlaceholder || login.provider == .opencodeGo {
+          fold(accountID, into: targetID)
+        } else {
+          rebind(provider: login.provider, fingerprint: login.fingerprint, to: targetID)
+        }
+      }
+      if fetched.identity?.accountID != nil || (login.provider == .opencodeGo && targetID != accountID) {
+        confirmLogins(provider: login.provider, fingerprint: login.fingerprint, as: targetID)
+      }
+
+      // 3. Apply metadata, rate-limit timestamp and limits directly to the destination account.
+      var account = accounts[targetID] ?? Account(provider: login.provider)
+      account.fetch = FetchState(lastReached: now)
       if let identity = fetched.identity {
         account.email = identity.email ?? account.email
         account.plan = identity.plan ?? account.plan
         if account.provider == .claude { account.team = identity.team }
         account.identityCheckedAt = now
-        logins[source]?.identityUnconfirmed = false
-        id = identity.accountID ?? id
       }
-      if let subscription = fetched.subscription, let shared = sharedSubscription(subscription, besides: accountID) {
-        id = shared
-      }
-      events = record(fetched.limits, in: &account, id: id, at: now)
-      accounts[accountID] = account
-      if id != accountID { fold(accountID, into: id) }
+      events = record(fetched.limits, in: &account, id: targetID, at: now)
+      accounts[targetID] = account
+
     case .failure(let failure):
-      account.fetch.failures += 1
       switch failure {
       case .offline:
-        account.fetch.outcome = .offline
+        cred.transport = .offline
+        cred.failures += 1
       case .paused(let until):
-        account.fetch.lastReached = now
-        account.fetch.outcome = .paused
-        account.fetch.failures -= 1
-        account.fetch.pausedAt = now
-        account.fetch.pauseLength = max(until.timeIntervalSince(now), 0)
+        cred.transport = .paused
+        accounts[accountID]?.fetch.lastReached = now
+        accounts[accountID]?.fetch.pausedAt = now
+        accounts[accountID]?.fetch.pauseLength = max(until.timeIntervalSince(now), 0)
       case .refused:
-        account.fetch.lastReached = now
-        account.fetch.outcome = .refused
-        logins[source]?.refusals += 1
-        // Refused for good (see `isRefused`), a login in use needs the person. Its sessions may start only after
-        // that, so any later refusal says it too (`keep` posts it once).
-        if let login = logins[source], login.isRefused, !login.sessions.isEmpty {
-          events.append(NoticeEvent(kind: .attention, accountID: accountID, key: "attention:\(login.fingerprint)"))
-        }
+        cred.transport = .failed
+        cred.rejection = .refused(cred.refusalCount + 1)
+        cred.failures += 1
+        accounts[accountID]?.fetch.lastReached = now
       case .expired:
-        account.fetch.lastReached = now
-        account.fetch.outcome = .expired
+        cred.transport = .failed
+        cred.rejection = .expired
+        cred.failures += 1
+        accounts[accountID]?.fetch.lastReached = now
       case .failed:
-        account.fetch.lastReached = now
-        account.fetch.outcome = .failed
+        cred.transport = .failed
+        cred.failures += 1
+        accounts[accountID]?.fetch.lastReached = now
       }
-      accounts[accountID] = account
+      credentials[credKey] = cred
     }
     return notices ? keep(events) : []
   }
 
-  /// The "back" notices due at `now`, from a reading or because a reset passed: an account seen out is usable again.
-  mutating func noticeBack(at now: Date) -> [NoticeEvent] {
+  /// The state-derived notices due for `snapshot`: an account seen out is usable again ("back"), or an account in
+  /// `.needsAttention` with active sessions needs the person ("attention").
+  mutating func reconcileNotices(for snapshot: Snapshot) -> [NoticeEvent] {
     var events: [NoticeEvent] = []
     for (id, account) in accounts {
-      guard let reading = account.reading else { continue }
-      let outage = Snapshot.outage(reading.limits.map { Snapshot.standing($0, at: now) })
-      if outage.out {
-        if account.notices.outUntil == nil { accounts[id]?.notices.outUntil = outage.backAt ?? reading.at }
-      } else if let until = account.notices.outUntil {
-        accounts[id]?.notices.outUntil = nil
-        events.append(NoticeEvent(kind: .back, accountID: id, key: "back:\(Int(until.timeIntervalSince1970))"))
+      let row = snapshot.row(id)
+      if let reading = account.reading {
+        let outage = Snapshot.outage(reading.limits.map { Snapshot.standing($0, at: snapshot.at) })
+        if outage.out {
+          if account.notices.outUntil == nil { accounts[id]?.notices.outUntil = outage.backAt ?? reading.at }
+        } else if let until = account.notices.outUntil {
+          accounts[id]?.notices.outUntil = nil
+          if row?.section != .needsAttention {
+            events.append(NoticeEvent(kind: .back, accountID: id, key: "back:\(Int(until.timeIntervalSince1970))"))
+          }
+        }
+      }
+      if let row, row.section == .needsAttention, row.sessions > 0, let login = preferredLogin(of: id) {
+        events.append(NoticeEvent(kind: .attention, accountID: id, key: "attention:\(login.fingerprint)"))
       }
     }
     return keep(events)
@@ -154,6 +180,9 @@ nonisolated extension State {
   mutating func settleClock(at now: Date) {
     func settle(_ date: inout Date?) { if let value = date, value > now { date = now } }
     settle(&firstScanAt)
+    for key in credentials.keys {
+      if let lastTry = credentials[key]?.lastTry, lastTry > now { credentials[key]?.lastTry = now }
+    }
     for id in accounts.keys {
       guard var account = accounts[id] else { continue }
       let before = account
@@ -161,7 +190,6 @@ nonisolated extension State {
       for (limit, samples) in account.history where samples.contains(where: { $0.at > now }) {
         account.history[limit] = samples.map { Sample(at: min($0.at, now), left: $0.left) }
       }
-      settle(&account.fetch.lastTry)
       settle(&account.fetch.lastReached)
       settle(&account.fetch.pausedAt)
       settle(&account.identityCheckedAt)
@@ -180,24 +208,29 @@ nonisolated extension State {
     var history: [String: [Sample]] = [:]
     for limit in limits {
       let old = previous?.limits.first { $0.id == limit.id }
-      let standing = old.map { Snapshot.standing($0, at: now) }
+      let standingOld = old.map { Snapshot.standing($0, at: now) }
+      let current = Snapshot.standing(limit, at: now)
       var samples = account.history[limit.id] ?? []
-      // An early reset, a refill or a new window starts the pace measurement over.
-      let newWindow = standing?.resetsAt.map { old in limit.resetsAt.map { abs($0.timeIntervalSince(old)) > 90 } ?? true }
-        ?? false
-      if standing == nil || newWindow || limit.left > (standing?.left ?? 0) + 1e-9 { samples = [] }
-      if let old, let scheduled = old.resetsAt, old.unit == .percent, old.left <= 90, limit.left >= 99.5,
-        scheduled.timeIntervalSince(now) >= 1800
+      // An early reset, a refill, a passed reset or a new window starts the pace measurement over.
+      let oldPassed = old != nil && standingOld?.resetsAt != old?.resetsAt
+      let newWindow = oldPassed || (old?.resetsAt.map { oldReset in
+        limit.resetsAt.map { abs($0.timeIntervalSince(oldReset)) > 90 } ?? true
+      } ?? false)
+      if standingOld == nil || newWindow || current.left > (standingOld?.left ?? 0) + 1e-9 { samples = [] }
+      if let old, !old.rolling, !limit.rolling, let scheduled = old.resetsAt, old.unit == .percent, old.left <= 90,
+        current.left >= 99.5, scheduled.timeIntervalSince(now) >= 1800
       {
         events.append(NoticeEvent(kind: .earlyReset, accountID: id, limitID: limit.id,
                                   key: "early:\(limit.id):\(Int(scheduled.timeIntervalSince1970))"))
       }
-      if let standing, limit.left < standing.left - 1e-9 { account.lastUsedAt = now }
-      if samples.last?.left != limit.left { samples.append(Sample(at: now, left: limit.left)) }
+      if let standingOld, current.left < standingOld.left - 1e-9 { account.lastUsedAt = now }
+      if current.resetsAt == limit.resetsAt, samples.last?.left != current.left {
+        samples.append(Sample(at: now, left: current.left))
+      }
       history[limit.id] = samples.filter { now.timeIntervalSince($0.at) <= Self.historySpan }
     }
     account.history = history
-    let isOut = Snapshot.outage(limits).out
+    let isOut = Snapshot.outage(limits.map { Snapshot.standing($0, at: now) }).out
     if isOut, !wasOut { account.outSince = now }
     if !isOut { account.outSince = nil }
     account.reading = Reading(at: now, limits: limits)
@@ -213,36 +246,63 @@ nonisolated extension State {
   }
 
   /// A placeholder (or a second key) becomes the account the provider named: its logins follow, and the person's own
-  /// choices on an account that already existed win.
+  /// choices and existing reading/history on an account that already existed win.
   private mutating func fold(_ from: String, into to: String) {
     guard let source = accounts.removeValue(forKey: from) else { return }
     var target = accounts[to] ?? source
     if accounts[to] != nil {
       target.nickname = target.nickname ?? source.nickname
-      target.plan = source.plan ?? target.plan
-      target.email = source.email ?? target.email
-      target.team = source.team ?? target.team
+      target.plan = target.plan ?? source.plan
+      target.email = target.email ?? source.email
+      target.team = target.team ?? source.team
       target.keyHint = target.keyHint ?? source.keyHint
-      target.identityCheckedAt = source.identityCheckedAt ?? target.identityCheckedAt
-      if let reading = source.reading, reading.at >= (target.reading?.at ?? .distantPast) {
+      target.identityCheckedAt = target.identityCheckedAt ?? source.identityCheckedAt
+      if let reading = source.reading, reading.at > (target.reading?.at ?? .distantPast) {
         target.reading = reading
         target.history = source.history
         target.outSince = source.outSince
-        target.fetch = source.fetch
       }
       target.lastUsedAt = [source.lastUsedAt, target.lastUsedAt].compactMap(\.self).max()
     }
     accounts[to] = target
-    for (key, login) in logins where login.accountID == from { logins[key]?.accountID = to }
+    for (key, login) in logins where login.accountID == from { logins[key]?.binding = .confirmed(to) }
+    refreshLastAgents()
   }
 
-  /// Hidden accounts never notify, and a key already posted for the account is never posted again.
+  /// Moves every login carrying `(provider, fingerprint)` to `to` without modifying the account they left.
+  private mutating func rebind(provider: Provider, fingerprint: String, to accountID: String) {
+    for (key, login) in logins where login.provider == provider && login.fingerprint == fingerprint {
+      logins[key]?.binding = .confirmed(accountID)
+    }
+    if accounts[accountID] == nil { accounts[accountID] = Account(provider: provider) }
+    refreshLastAgents()
+    pruneAccounts()
+  }
+
+  private mutating func confirmLogins(provider: Provider, fingerprint: String, as accountID: String) {
+    for (key, login) in logins where login.provider == provider && login.fingerprint == fingerprint {
+      logins[key]?.binding = .confirmed(accountID)
+    }
+  }
+
+  private mutating func refreshLastAgents() {
+    for (id, records) in Dictionary(grouping: logins.values, by: \.accountID) {
+      let held = Set(records.map(\.agent))
+      accounts[id]?.lastAgents = Agent.allCases.filter(held.contains)
+    }
+  }
+
+  private mutating func pruneAccounts() {
+    accounts = accounts.filter { id, account in account.reading != nil || logins.values.contains { $0.accountID == id } }
+  }
+
+  /// Hidden accounts never notify, and a key already posted for its kind is never posted again.
   private mutating func keep(_ events: [NoticeEvent]) -> [NoticeEvent] {
     events.filter { event in
-      guard let account = accounts[event.accountID], !account.hidden, account.notices.last != event.key else {
+      guard let account = accounts[event.accountID], !account.hidden, account.notices[event.kind] != event.key else {
         return false
       }
-      accounts[event.accountID]?.notices.last = event.key
+      accounts[event.accountID]?.notices[event.kind] = event.key
       return settings[keyPath: Settings.notifies(event.kind)]
     }
   }
@@ -271,17 +331,16 @@ nonisolated enum Schedule {
   ) -> Date? {
     guard let account = state.accounts[id] else { return nil }
     let records = state.logins(of: id).map(\.record)
-    guard let login = State.preferredLogin(records), login.present, login.condition == .valid,
-      State.isListed(account, records),
-      // A hidden login refused for good isn't asked again until it's shown or its agent renews it.
-      !(account.hidden && login.isRefused)
-    else { return nil }
+    guard let login = state.preferredLogin(records), login.present, state.isListed(account, records) else { return nil }
+    let health = state.health(of: login)
+    // Expired logins wait for the agent to renew; non-renewable signInAgain can't be fetched; hidden refused logins stop.
+    guard login.condition == .valid, health != .expired, !(account.hidden && health.isRefused) else { return nil }
 
-    let fetch = account.fetch
+    let cred = state.credential(for: login)
     var next: Date
-    if let lastTry = fetch.lastTry {
-      if fetch.failures > 0 {
-        let delay = backoff.lowerBound * pow(2, Double(min(fetch.failures - 1, 16)))
+    if let lastTry = cred.lastTry {
+      if cred.failures > 0 {
+        let delay = backoff.lowerBound * pow(2, Double(min(cred.failures - 1, 16)))
         next = lastTry + min(delay, backoff.upperBound)
       } else {
         next = lastTry + interval(account, records, in: state, at: now, maxAge: maxAge)
@@ -290,8 +349,8 @@ nonisolated enum Schedule {
     } else {
       next = .distantPast
     }
-    if let until = fetch.pausedUntil { next = max(next, until) }
-    if account.provider == .claude || account.provider == .google, let reached = fetch.lastReached {
+    if let until = account.fetch.pausedUntil { next = max(next, until) }
+    if account.provider == .claude || account.provider == .google, let reached = account.fetch.lastReached {
       next = max(next, reached + floor)
     }
     return next
@@ -301,8 +360,8 @@ nonisolated enum Schedule {
     guard let account = state.accounts[id], account.provider == .claude || account.provider == .google else {
       return false
     }
-    return id.contains(":~") || state.logins[source]?.identityUnconfirmed == true
-      || account.identityCheckedAt.map { now.timeIntervalSince($0) >= identityEvery } ?? true
+    let needsConfirm = state.logins[source].map { !$0.binding.isConfirmed } ?? false
+    return needsConfirm || account.identityCheckedAt.map { now.timeIntervalSince($0) >= identityEvery } ?? true
   }
 
   private static func interval(

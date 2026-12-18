@@ -21,13 +21,15 @@ func state(_ accounts: [(id: String, provider: Provider, limits: [Limit])], sess
   for (id, provider, limits) in accounts {
     var account = Account(provider: provider)
     account.reading = Reading(at: now - 30, limits: limits)
-    account.fetch.outcome = .ok
+    account.fetch.lastReached = now - 30
     account.lastUsedAt = usedAgo[id].map { now - $0 }
     account.outSince = outFor[id].map { now - $0 }
     state.accounts[id] = account
-    state.logins["src:\(id)"] = LoginRecord(
-      agent: .claudeCode, provider: provider, fingerprint: Secret.fingerprint(of: id), accountID: id,
+    let record = LoginRecord(
+      agent: .claudeCode, provider: provider, fingerprint: Secret.fingerprint(of: id), binding: .confirmed(id),
       sessions: sessions[id] ?? [])
+    state.logins["src:\(id)"] = record
+    state.credentials[record.credentialKey] = CredentialState(lastTry: now - 30, transport: .ok)
   }
   return state
 }

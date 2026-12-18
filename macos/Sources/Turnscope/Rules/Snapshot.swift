@@ -155,7 +155,7 @@ nonisolated extension Snapshot {
 
   private static func row(_ id: String, _ account: Account, _ state: State, _ now: Date) -> Row? {
     let logins = state.logins(of: id).map(\.record)
-    guard State.isListed(account, logins) else { return nil }
+    guard state.isListed(account, logins) else { return nil }
 
     let sessions = Set(logins.flatMap(\.sessions)).count
     let usedRecently = account.lastUsedAt.map { now.timeIntervalSince($0) < inUseFor } ?? false
@@ -174,7 +174,7 @@ nonisolated extension Snapshot {
     let headline = out ? stopping : lead(limits)
     let urgency: Urgency = out ? .out : limits.contains { !$0.limit.addOn && $0.urgency == .low } ? .low : .ok
 
-    let status = status(account, logins)
+    let status = status(account, logins, in: state)
     let section: Section.Kind =
       if account.hidden { .hidden }
       else if status?.needsAttention == true { .needsAttention }
@@ -229,7 +229,8 @@ nonisolated extension Snapshot {
     let pools = Dictionary(grouping: limits.indices.filter { limits[$0].stops }) { limits[$0].pool ?? "" }
     guard !pools.isEmpty else { return (false, nil, nil) }
     var back: (at: Date?, index: Int)?
-    for members in pools.values {
+    for key in pools.keys.sorted() {
+      let members = pools[key]!
       let empty = members.filter { limits[$0].isEmpty }
       guard let last = empty.max(by: { (limits[$0].resetsAt ?? .distantFuture) < (limits[$1].resetsAt ?? .distantFuture) })
       else { return (false, nil, nil) }
@@ -268,15 +269,20 @@ nonisolated extension Snapshot {
   }
 
   /// What a row says about its login, judged on the login Turnscope reads with.
-  private static func status(_ account: Account, _ logins: [LoginRecord]) -> Status? {
-    if let broken = logins.first(where: { $0.active && $0.present && ($0.condition == .signInAgain || $0.isRefused) }) {
-      return broken.provider.usesKeys && broken.condition != .signInAgain
-        ? .keyRefused(broken.agent) : .signInAgain(broken.agent)
-    }
-    if let login = State.preferredLogin(logins), login.condition == .expired || account.fetch.outcome == .expired {
+  private static func status(_ account: Account, _ logins: [LoginRecord], in state: State) -> Status? {
+    guard let login = state.preferredLogin(logins) else { return .noReading }
+    let health = state.health(of: login)
+    if login.active && login.present {
+      switch health {
+      case .keyRefused: return .keyRefused(login.agent)
+      case .needsSignIn: return .signInAgain(login.agent)
+      case .expired: return .loadsNextTime(login.agent)
+      case .ok: break
+      }
+    } else if health == .expired {
       return .loadsNextTime(login.agent)
     }
-    return switch account.fetch.outcome {
+    return switch state.credential(for: login).transport {
     case nil: .checking
     case .offline: .waitingForNetwork
     default: .noReading
@@ -369,24 +375,33 @@ nonisolated extension State {
   /// Listed while it has a reading or a login that's in use or still worth trying. An account that never produced a
   /// reading disappears once no agent holds it, and so does one whose only logins are saved but unused and were
   /// refused or expired: there's nothing to show or fix.
-  static func isListed(_ account: Account, _ logins: [LoginRecord]) -> Bool {
+  func isListed(_ account: Account, _ logins: [LoginRecord]) -> Bool {
     account.reading != nil || logins.contains {
-      $0.active || ($0.refusals == 0 && $0.condition == .valid && account.fetch.outcome != .expired)
+      $0.active || (health(of: $0) == .ok && credential(for: $0).refusalCount == 0)
     }
   }
 
-  /// The login Turnscope reads an account with: in use and present first, then one the agent can still renew, then
-  /// the fewest refusals, then one with running sessions.
-  static func preferredLogin(_ logins: [LoginRecord]) -> LoginRecord? { logins.min(by: prefers) }
+  /// The login Turnscope reads an account with: in use and present first, then healthier, then fewest refusals, then
+  /// running sessions.
+  func preferredLogin(_ logins: [LoginRecord]) -> LoginRecord? { logins.min(by: prefers) }
 
-  func preferredSource(of id: String) -> String? {
-    logins(of: id).min { Self.prefers($0.record, $1.record) }?.source
+  func preferredLogin(of id: String) -> LoginRecord? {
+    preferredSource(of: id).flatMap { logins[$0] }
   }
 
-  private static func prefers(_ a: LoginRecord, _ b: LoginRecord) -> Bool {
+  func preferredSource(of id: String) -> String? {
+    logins(of: id).min { prefers($0.record, $1.record) }?.source
+  }
+
+  private func prefers(_ a: LoginRecord, _ b: LoginRecord) -> Bool {
     if (a.active && a.present) != (b.active && b.present) { return a.active && a.present }
-    if (a.condition == .valid) != (b.condition == .valid) { return a.condition == .valid }
-    if a.refusals != b.refusals { return a.refusals < b.refusals }
+    let (ah, bh) = (health(of: a), health(of: b))
+    if ah != bh { return ah < bh }
+    let (ac, bc) = (credential(for: a), credential(for: b))
+    if ac.refusalCount != bc.refusalCount { return ac.refusalCount < bc.refusalCount }
+    // Give a fresh, untried provisional token one turn to confirm its account instead of starving behind another agent.
+    let (aProbe, bProbe) = (a.binding.isProvisional && ac.lastTry == nil, b.binding.isProvisional && bc.lastTry == nil)
+    if aProbe != bProbe { return aProbe }
     return !a.sessions.isEmpty && b.sessions.isEmpty
   }
 }

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Everything Turnscope remembers, saved as one file (schema 2). Never a secret: logins appear only as fingerprints.
+/// Everything Turnscope remembers, saved as one file (schema 3). Never a secret: logins appear only as fingerprints.
 nonisolated struct State: Codable, Equatable, Sendable {
-  static let currentSchema = 2
+  static let currentSchema = 3
 
   var schema = State.currentSchema
   var settings = Settings()
@@ -12,6 +12,8 @@ nonisolated struct State: Codable, Equatable, Sendable {
   /// Keyed by where the login was found (`claude-code:<service>`, `codex`, `opencode:<id>`, `pi:<integration>`,
   /// `antigravity`).
   var logins: [String: LoginRecord] = [:]
+  /// Per-secret provider health and retry backoff, keyed by `"\(provider.rawValue):\(fingerprint)"`.
+  var credentials: [String: CredentialState] = [:]
   /// How many levels of each agent's config turning the limits tool on created (`LimitsTool`), so turning it off
   /// removes exactly those.
   var madeConfig: [Agent: Int] = [:]
@@ -21,6 +23,19 @@ nonisolated struct State: Codable, Equatable, Sendable {
 
   func logins(of accountID: String) -> [(source: String, record: LoginRecord)] {
     logins.filter { $0.value.accountID == accountID }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+  }
+
+  func credential(for login: LoginRecord) -> CredentialState {
+    credentials[login.credentialKey] ?? CredentialState()
+  }
+
+  /// Effective usability of one login, combining local token expiry and provider responses.
+  func health(of login: LoginRecord) -> LoginHealth {
+    let cred = credential(for: login)
+    if login.condition == .signInAgain { return .needsSignIn }
+    if cred.isRefused(for: login.provider) { return login.provider.usesKeys ? .keyRefused : .needsSignIn }
+    if login.condition == .expired || cred.rejection == .expired { return .expired }
+    return .ok
   }
 }
 
@@ -71,25 +86,41 @@ nonisolated struct Account: Codable, Equatable, Sendable {
 
 /// Where a login was found and what became of it. Fingerprints only.
 nonisolated struct LoginRecord: Codable, Equatable, Sendable {
+  /// How confidently this login is tied to an account.
+  enum Binding: Codable, Equatable, Sendable {
+    /// Self-declared (JWT, Claude UUID, key fingerprint) or verified by the provider.
+    case confirmed(String)
+    /// Temporary `<provider>:~<fingerprint>` account created before the provider names it; folds when confirmed.
+    case placeholder(String)
+    /// Renewed token in a source slot previously held by a confirmed account; rebinds on mismatch, never folds.
+    case provisional(String)
+
+    var accountID: String {
+      switch self {
+      case .confirmed(let id), .placeholder(let id), .provisional(let id): id
+      }
+    }
+
+    var isConfirmed: Bool { if case .confirmed = self { true } else { false } }
+    var isPlaceholder: Bool { if case .placeholder = self { true } else { false } }
+    var isProvisional: Bool { if case .provisional = self { true } else { false } }
+  }
+
   var agent: Agent
   var provider: Provider
   /// First 8 bytes of the secret's SHA-256: notices a renewed token without keeping it.
   var fingerprint: String
-  var accountID: String
+  var binding: Binding
   /// False for a login saved in the agent but not in use (an inactive OpenCode row).
   var active = true
   /// False while Antigravity is closed: still signed in, just not readable.
   var present = true
   var condition = Condition.valid
-  /// The provider's refusals of this fingerprint in a row.
-  var refusals = 0
-  /// Refused for good: a key the first time, as nothing renews it; a signed-in token the second, as one refusal can
-  /// catch it mid-renewal.
-  var isRefused: Bool { refusals >= (provider.usesKeys ? 1 : 2) }
   /// Live sessions using this login, so the command can tell its caller's account while the app runs.
   var sessions: [Int32] = []
-  /// The provider named this login's account; a new fingerprint must be confirmed again before trusting that.
-  var identityUnconfirmed = false
+
+  var accountID: String { binding.accountID }
+  var credentialKey: String { "\(provider.rawValue):\(fingerprint)" }
 
   enum Condition: String, Codable, Sendable {
     case valid
@@ -99,14 +130,44 @@ nonisolated struct LoginRecord: Codable, Equatable, Sendable {
   }
 }
 
-nonisolated struct FetchState: Codable, Equatable, Sendable {
-  enum Outcome: String, Codable, Sendable { case ok, offline, failed, refused, expired, paused }
+/// Effective usability of a login, ordered best first.
+nonisolated enum LoginHealth: Int, Comparable, Sendable {
+  case ok, expired, needsSignIn, keyRefused
+  static func < (a: LoginHealth, b: LoginHealth) -> Bool { a.rawValue < b.rawValue }
 
+  var isRefused: Bool { self == .needsSignIn || self == .keyRefused }
+}
+
+/// Per-secret provider health and retry backoff, keyed in `State.credentials` by `LoginRecord.credentialKey`.
+nonisolated struct CredentialState: Codable, Equatable, Sendable {
+  enum Rejection: Codable, Equatable, Sendable {
+    case none
+    case expired
+    case refused(Int)
+  }
+
+  enum Transport: String, Codable, Sendable { case ok, offline, failed, paused }
+
+  var rejection = Rejection.none
   var lastTry: Date?
+  var transport: Transport?
+  var failures = 0
+
+  var refusalCount: Int {
+    if case .refused(let count) = rejection { count } else { 0 }
+  }
+
+  /// Refused for good: a key the first time, as nothing renews it; a signed-in token the second, as one refusal can
+  /// catch it mid-renewal.
+  func isRefused(for provider: Provider) -> Bool {
+    refusalCount >= (provider.usesKeys ? 1 : 2)
+  }
+}
+
+/// Per-account provider throttling: survives token renewals for the same subscription.
+nonisolated struct FetchState: Codable, Equatable, Sendable {
   /// The last attempt that reached the provider: Claude's and Google AI's five-minute floor counts from it.
   var lastReached: Date?
-  var outcome: Outcome?
-  var failures = 0
   /// A 429's pause, kept as start and length so a clock set back keeps its length.
   var pausedAt: Date?
   var pauseLength: TimeInterval?
@@ -114,11 +175,30 @@ nonisolated struct FetchState: Codable, Equatable, Sendable {
   var pausedUntil: Date? { pausedAt.flatMap { at in pauseLength.map { at + $0 } } }
 }
 
-/// What's been notified, so the same notice never fires twice, even across restarts or clock jumps.
+/// What's been notified, so the same notice never fires twice, even across restarts, clock jumps or other notice kinds.
 nonisolated struct NoticeMarks: Codable, Equatable, Sendable {
-  /// While out: when it's due back. Cleared by the "back" notice.
+  /// While out: when it's due back. Cleared once the account is usable again.
   var outUntil: Date?
-  var last: String?
+  var lastEarlyReset: String?
+  var lastBack: String?
+  var lastAttention: String?
+
+  subscript(kind: NoticeEvent.Kind) -> String? {
+    get {
+      switch kind {
+      case .earlyReset: lastEarlyReset
+      case .back: lastBack
+      case .attention: lastAttention
+      }
+    }
+    set {
+      switch kind {
+      case .earlyReset: lastEarlyReset = newValue
+      case .back: lastBack = newValue
+      case .attention: lastAttention = newValue
+      }
+    }
+  }
 }
 
 /// One limit as its provider reported it: what's left, when it resets and how it counts toward the account.

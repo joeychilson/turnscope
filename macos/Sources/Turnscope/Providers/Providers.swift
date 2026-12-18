@@ -27,8 +27,8 @@ nonisolated enum Providers {
     case .opencodeGo: fetched = try await OpenCodeGo.fetch(login, now: now)
     case .openrouter: fetched = try await OpenRouter.fetch(login, now: now)
     }
-    // A reply with no limits in it, whatever its shape, isn't a reading: the last one stands.
-    guard !fetched.limits.isEmpty else { throw .failed }
+    // A reply with no primary limits in it (including add-on-only replies) isn't a reading: the last one stands.
+    guard fetched.limits.contains(where: { !$0.addOn }) else { throw .failed }
     return fetched
   }
 

@@ -17,24 +17,56 @@ import Testing
     ((try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []).sorted()
   }
 
-  @Test func loadsLegacyStateWithUpdateCheckField() throws {
+  @Test func migratesSchema2StateWithoutDataLoss() throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     try write("""
       {
         "schema": 2,
         "settings": { "menuBar": "most-urgent", "notifyEarlyReset": true, "notifyBack": false, "notifyAttention": true, "updateAutomatically": false },
-        "accounts": {},
-        "logins": {},
-        "madeConfig": {},
+        "accounts": {
+          "claude:o/u": {
+            "provider": "claude",
+            "nickname": "Work",
+            "hidden": true,
+            "fetch": { "lastTry": "2026-12-17T05:00:00.000Z", "lastReached": "2026-12-17T05:00:00.000Z", "outcome": "refused", "failures": 2 },
+            "notices": { "last": "attention:fp1" },
+            "history": {},
+            "lastAgents": ["claude-code"]
+          }
+        },
+        "logins": {
+          "claude-code:Claude Code-credentials": {
+            "agent": "claude-code",
+            "provider": "claude",
+            "fingerprint": "fp1",
+            "accountID": "claude:o/u",
+            "active": true,
+            "present": true,
+            "condition": "valid",
+            "refusals": 2,
+            "sessions": [],
+            "identityUnconfirmed": true
+          }
+        },
+        "madeConfig": { "claude-code": 3 },
         "updateCheck": { "checkedAt": "2026-12-17T05:00:00.000Z", "latest": "0.1.3" },
         "installedAgents": ["claude-code"]
       }
       """)
     let (loaded, store) = Store.load(url, now: now)
     #expect(store.writable)
+    #expect(loaded.schema == State.currentSchema)
     #expect(loaded.settings.menuBar == .mostUrgent)
     #expect(loaded.settings.updateAutomatically == false)
+    #expect(loaded.madeConfig == [.claudeCode: 3])
     #expect(loaded.installedAgents == [.claudeCode])
+    #expect(loaded.accounts["claude:o/u"]?.nickname == "Work")
+    #expect(loaded.accounts["claude:o/u"]?.hidden == true)
+    #expect(loaded.accounts["claude:o/u"]?.notices.lastAttention == "attention:fp1")
+    let login = try #require(loaded.logins["claude-code:Claude Code-credentials"])
+    #expect(login.binding == .provisional("claude:o/u"))
+    #expect(loaded.credential(for: login).refusalCount == 2)
+    #expect(loaded.health(of: login) == .needsSignIn)
   }
 
   @Test func roundTrips() throws {
@@ -49,8 +81,8 @@ import Testing
     #expect(files() == ["state.json"])
   }
 
-  @Test(arguments: ["{ not json", #"{"schema": 1, "accounts": {}}"#, #"{"schema": 2, "accounts": 7}"#, "",
-                    #"{"schema": 1e300}"#])
+  @Test(arguments: ["{ not json", #"{"schema": 1, "accounts": {}}"#, #"{"schema": 2, "accounts": 7}"#,
+                    #"{"schema": 3, "accounts": 7}"#, "", #"{"schema": 1e300}"#])
   func setsAsideWhatItCantRead(_ text: String) throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     try write(text)
@@ -66,7 +98,7 @@ import Testing
 
   @Test func leavesANewerFormatAlone() throws {
     defer { try? FileManager.default.removeItem(at: folder) }
-    let newer = #"{"schema": 3, "accounts": {"x": {"future": true}}}"#
+    let newer = #"{"schema": 4, "accounts": {"x": {"future": true}}}"#
     try write(newer)
     let (state, store) = Store.load(url, now: now)
     #expect(state == State())
