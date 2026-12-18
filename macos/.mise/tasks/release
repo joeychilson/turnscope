@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 #MISE description="Verify, build, sign, notarize, publish macos-v<version> on GitHub, and update turnscope.app downloads and Sparkle appcast"
+#MISE tools={gh="2", railway="5"}
 set -euo pipefail
 
 fail() { echo "release: $*" >&2; exit 1; }
 [[ -z $(git status --porcelain) ]] || fail "commit everything first: a release is a commit"
+branch=$(git branch --show-current)
+[[ $branch == main ]] || fail "release from main (currently on ${branch:-detached HEAD})"
+
+version=$(sed -n 's/.*static let version = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
+[[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "\"$version\" isn't a release version (no pre-releases)"
 
 if [[ -z "${DEVELOPER_ID:-}" ]]; then
   ids=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p')
@@ -18,8 +24,13 @@ xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 ||
   fail "notary profile \"$NOTARY_PROFILE\" doesn't sign in (xcrun notarytool store-credentials)"
 security find-generic-password -s "https://sparkle-project.org" >/dev/null 2>&1 ||
   fail "no Sparkle EdDSA signing key in login keychain (run Sparkle's generate_keys)"
+gh auth status >/dev/null 2>&1 ||
+  fail "GitHub CLI isn't signed in (gh auth login)"
+railway whoami >/dev/null 2>&1 ||
+  fail "Railway CLI isn't signed in (railway login)"
 
 mise run verify
+(cd ../site && mise run verify)
 mise run build --release
 app=build/Turnscope.app
 out=build/release
@@ -48,6 +59,7 @@ notarize() {
   fi
 }
 
+echo "Notarizing Turnscope.zip..."
 zip="$out/Turnscope.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 notarize "$zip"
@@ -56,6 +68,7 @@ xcrun stapler staple -q "$app"
 rm "$zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 
+echo "Notarizing Turnscope.dmg..."
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/Turnscope.app"
@@ -79,8 +92,9 @@ ed_signature=$("$sign_update" -p "$zip")
 "$sign_update" --verify "$zip" "$ed_signature" >/dev/null || fail "sign_update failed to verify $zip"
 zip_length=$(stat -f %z "$zip")
 
-git push origin main
 tag="macos-v$version"
+echo "Pushing main and publishing GitHub release $tag..."
+git push origin main
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 
 if gh release view "$tag" >/dev/null 2>&1; then
@@ -96,6 +110,7 @@ for url in "$dmg_url" "$zip_url"; do
   [[ $status == 302 ]] || fail "GitHub answers $status for $url; turnscope.app stays where it was"
 done
 
+echo "Updating site/public/_redirects and appcast.xml, then deploying turnscope.app..."
 site=../site
 redirects=$site/public/_redirects
 awk -v line="/download/macos $dmg_url 302" '

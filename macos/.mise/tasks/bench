@@ -3,13 +3,17 @@
 #USAGE flag "--idle <seconds>" default="600" help="How long to measure CPU with the panel closed"
 #USAGE flag "--opens <count>" default="10" help="How many times to open the panel"
 # It puts the panel on screen and gives it the keyboard, so run it while nobody is using this Mac. The terminal needs
-# Accessibility (to press the menu bar item); keys go to the bench's own copy only.
+# Accessibility (to press the menu bar item); keys go to the bench's own copy only. Its isolated home has no processes,
+# keychain or network, so idle figures are a floor: measure a real copy by pid with `build/bench-probe usage <pid>`.
 set -euo pipefail
 
 idle=${usage_idle:-600}
 opens=${usage_opens:-10}
 
-log=$(swift build --product Turnscope 2>&1) || { echo "$log" | grep -E "error" >&2; exit 1; }
+if ! log=$(swift build --product Turnscope 2>&1); then
+  printf '%s\n' "$log" >&2
+  exit 1
+fi
 sample="$(swift build --show-bin-path)/Turnscope"
 mise run build --release >/dev/null
 probe=build/bench-probe

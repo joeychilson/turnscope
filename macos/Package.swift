@@ -16,6 +16,7 @@ let package = Package(
       swiftSettings: [.defaultIsolation(MainActor.self), .enableUpcomingFeature("NonisolatedNonsendingByDefault"), .enableUpcomingFeature("InferIsolatedConformances")],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
+    // Debug-only: `swift test -c release` executes Turnscope's `main.swift` instead of the test suite.
     .testTarget(name: "TurnscopeTests", dependencies: ["Turnscope"]),
   ],
   swiftLanguageModes: [.v6]

@@ -1,7 +1,6 @@
 # Turnscope
 
 [![CI](https://github.com/joeychilson/turnscope/actions/workflows/ci.yml/badge.svg)](https://github.com/joeychilson/turnscope/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A macOS menu bar app that shows what's left on your AI subscriptions: Claude, ChatGPT, Google AI, OpenCode Go and
 OpenRouter.
@@ -38,15 +37,19 @@ Turn the limits tool on for an agent in Settings › Agents, and the agent can c
 Needs Xcode 26 and [mise](https://mise.jdx.dev). The Mac app is in `macos/`; run these from there.
 
 ```
-mise run verify     # build and fast tests
+mise run verify     # zero-warning build and tests in an isolated home
 mise run build      # build/Turnscope.app
-mise run dev        # run it on a sample state, in a throwaway home
+mise run dev        # run on a sample state in a throwaway home
 mise run bench      # open latency, key to frame, idle CPU and memory of a release build
 mise run release    # build, sign, notarize, publish macos-v<version> on GitHub and update turnscope.app
 ```
 
-`site/` is turnscope.app: `mise run release` there deploys what's committed to Railway.
+Use `mise run dev` (or set `TURNSCOPE_HOME=<dir>`) when running locally: without `TURNSCOPE_HOME`, the binary reads
+real agent logins and writes your real state file and agent configs.
+
+`site/` is turnscope.app: `mise run verify` checks the download redirect and Sparkle feed, and `mise run release`
+deploys what's committed to Railway.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Third-party notices are in [THIRD_PARTY.md](THIRD_PARTY.md).

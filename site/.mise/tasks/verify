@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+#MISE description="Check turnscope.app external contracts (_redirects and Sparkle appcast)"
+set -euo pipefail
+
+fail() { echo "verify: $*" >&2; exit 1; }
+
+for file in public/index.html public/_redirects public/appcast.xml; do
+  [[ -s $file ]] || fail "missing or empty $file"
+done
+
+if grep -q '/releases/latest' public/_redirects public/appcast.xml; then
+  fail "_redirects and appcast.xml must never point at GitHub's /releases/latest"
+fi
+
+macos_redirect=$(awk '$1 == "/download/macos" { print; count++ } END { if (count != 1) exit 1 }' public/_redirects) ||
+  fail "public/_redirects must have exactly one /download/macos rule"
+if [[ ! $macos_redirect =~ ^/download/macos[[:space:]]+https://github\.com/[^[:space:]]+/releases/download/(macos-v[0-9]+(\.[0-9]+)*)/Turnscope\.dmg[[:space:]]+302$ ]]; then
+  fail "invalid /download/macos redirect: $macos_redirect"
+fi
+dmg_tag=${BASH_REMATCH[1]}
+
+if ! xml_err=$(xmllint --noout public/appcast.xml 2>&1); then
+  printf '%s\n' "$xml_err" >&2
+  fail "public/appcast.xml is not valid XML"
+fi
+
+enclosure_url=$(xmllint --xpath 'string(//enclosure/@url)' public/appcast.xml 2>/dev/null || true)
+if [[ ! $enclosure_url =~ ^https://github\.com/[^[:space:]]+/releases/download/(macos-v[0-9]+(\.[0-9]+)*)/Turnscope\.zip$ ]]; then
+  fail "invalid appcast enclosure URL: ${enclosure_url:-<missing>}"
+fi
+zip_tag=${BASH_REMATCH[1]}
+
+[[ $dmg_tag == "$zip_tag" ]] || fail "tag mismatch: _redirects points to $dmg_tag but appcast.xml points to $zip_tag"
+
+ed_sig=$(xmllint --xpath 'string(//enclosure/@*[local-name()="edSignature"])' public/appcast.xml 2>/dev/null || true)
+[[ -n $ed_sig ]] || fail "public/appcast.xml enclosure is missing sparkle:edSignature"
+
+echo "site/public ok ($dmg_tag)"

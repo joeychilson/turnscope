@@ -1,19 +1,18 @@
 # Turnscope
 
-Each top-level folder is one thing that ships, with its own toolchain, `.mise/` tasks (run them from inside the
-folder) and `AGENTS.md`. Folders share no code.
+`macos/` (the Mac app, `turnscope` CLI, and `limits` MCP server) and `site/` (`turnscope.app`, static files on Railway)
+ship independently, with their own `.mise/` tasks run from inside each folder. Read `macos/AGENTS.md` before building
+or running `macos/`.
 
-- `macos/`: the Mac app, which is also the `turnscope` command and the MCP limits tool. Read `macos/AGENTS.md` before
-  building or running it: without `TURNSCOPE_HOME` it works on the real logins, state file and agent configs.
-- `site/`: turnscope.app, static files on Railway.
+## External contracts
 
-## Contracts
-
-- `turnscope.app/download/<platform>` (`site/public/_redirects`) is where the page's download goes (and how 0.1.x
-  copies bridge into Sparkle): `…/releases/download/<platform>-v<version>/<file>`. `turnscope.app/appcast.xml` is the
-  Sparkle 2 feed for macOS auto-updates. Never point either at GitHub's "latest", which every platform shares. Only
-  that platform's `mise run release` moves them, once GitHub serves the files.
-- Releases are tagged `<platform>-v<version>` in one GitHub repository.
-- A deploy of `site/` replaces everything turnscope.app serves, and only a committed `site/` deploys.
-- DNS stays on Cloudflare, and the turnscope.app record is DNS only: proxied, Cloudflare would keep old files for a year,
-  because Railway sends `s-maxage`.
+- **Published downloads and updates:** Installed macOS copies depend on `https://turnscope.app/download/<platform>`
+  (`site/public/_redirects`, used by the site and by 0.1.x copies bridging into Sparkle) and
+  `https://turnscope.app/appcast.xml` (Sparkle 2 feed for 0.2+). Both must point at an exact platform-tagged GitHub
+  release asset (`…/releases/download/<platform>-v<version>/<file>`), never GitHub's shared `/releases/latest`. Only
+  that platform's `mise run release` updates them, after GitHub serves the files.
+- **Release tags:** All platforms release from this repository under `<platform>-v<version>` tags (e.g., `macos-v0.2.0`).
+- **Whole-site deploys:** Deploying `site/` replaces everything served at `turnscope.app`, including `_redirects` and
+  `appcast.xml`. Never drop or overwrite those files when changing or rebuilding the site.
+- **Unproxied DNS:** `turnscope.app` stays on Cloudflare as **DNS only** (unproxied). Railway sends long `s-maxage`
+  headers, so proxying through Cloudflare would cache stale updates, redirects, and site files for up to a year.

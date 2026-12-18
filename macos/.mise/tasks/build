@@ -9,10 +9,14 @@ config=debug
 flags=(-c "$config")
 [[ $config == release ]] && flags+=(--arch arm64 --arch x86_64)
 
-log=$(swift build "${flags[@]}" -Xswiftc -warnings-as-errors --product Turnscope 2>&1) || { echo "$log" | grep -E "error:|warning:" >&2 || echo "$log" >&2; exit 1; }
+if ! log=$(swift build "${flags[@]}" -Xswiftc -warnings-as-errors --product Turnscope 2>&1); then
+  printf '%s\n' "$log" >&2
+  exit 1
+fi
 
 version=$(sed -n 's/.*static let version = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
 bundle_id=$(sed -n 's/.*static let bundleID = "\(.*\)"/\1/p' Sources/Turnscope/Base/Env.swift)
+[[ -n $version && -n $bundle_id ]] || { echo "build: couldn't read version/bundleID from Sources/Turnscope/Base/Env.swift" >&2; exit 1; }
 sparkle=.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework
 [[ -d $sparkle ]] || { echo "build: missing Sparkle.framework at $sparkle" >&2; exit 1; }
 
@@ -36,9 +40,12 @@ if ! otool -l "$bin" | grep -q "@executable_path/../Frameworks"; then
 fi
 
 # Absolute paths: actool hands its work to a running ibtoold, maybe another checkout's, which reads relative ones there.
-xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx --minimum-deployment-target 26.0 \
+if ! actool_log=$(xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx --minimum-deployment-target 26.0 \
   --app-icon AppIcon --output-partial-info-plist "$PWD/build/assets.plist" --errors --warnings \
-  "$PWD/Resources/AppIcon.icon" "$PWD/Resources/Assets.xcassets" >/dev/null
+  "$PWD/Resources/AppIcon.icon" "$PWD/Resources/Assets.xcassets" 2>&1); then
+  printf '%s\n' "$actool_log" >&2
+  exit 1
+fi
 
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

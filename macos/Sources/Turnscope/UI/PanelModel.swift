@@ -58,6 +58,7 @@ import SwiftUI
   let commandLink = CommandLinkState()
   let updates: Updates
 
+  // Views must read PanelModel's mirrored properties, never `engine.snapshot` (which ticks every minute even when closed).
   @ObservationIgnored let engine: Engine
   @ObservationIgnored let wording = Wording.current
   @ObservationIgnored var close: () -> Void = {}

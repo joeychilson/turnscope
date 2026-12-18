@@ -12,6 +12,7 @@ if let fixed = ProcessInfo.processInfo.environment["TURNSCOPE_NOW"] {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 // Started as the app bundle's own executable with no arguments, it's the menu bar app; otherwise the command.
+// Keep the command path free of AppKit/SwiftUI so CLI and MCP invocations stay fast and headless.
 if arguments.isEmpty, URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == "Turnscope" {
   AppDelegate.run()
   exit(0)

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Deploy committed public/ to turnscope.app on Railway"
+#MISE description="Verify and deploy committed public/ to turnscope.app on Railway"
+#MISE tools={railway="5"}
 set -euo pipefail
 
 [[ -z $(git status --porcelain -- .) ]] || { echo "release: commit the changes in site/ first" >&2; exit 1; }
+mise run verify
+railway whoami >/dev/null 2>&1 || { echo "release: log in to Railway first (railway login)" >&2; exit 1; }
 # Without --ci, a script's `railway up` exits 0 before the build has run, even one that fails.
 railway up --website --project 8bf7d4a0-479c-4f07-b6db-48b71384d593 --service turnscope \
   --environment production --ci --message "$(git rev-parse --short HEAD)"

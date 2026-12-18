@@ -3,4 +3,6 @@
 .swiftpm/
 build/
 **/.mise/config.local.toml
+**/.mise.local.toml
+**/mise.local.toml
 .claude/worktrees/

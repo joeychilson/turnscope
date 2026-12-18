@@ -5,9 +5,21 @@
 set -euo pipefail
 
 home=$(mktemp -d "${TMPDIR:-/tmp}/turnscope-dev.XXXXXX")
+pid=""
+cleanup() {
+  [[ -n $pid ]] && kill "$pid" 2>/dev/null || true
+  rm -rf "$home"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 export TURNSCOPE_HOME="$home"
 export TURNSCOPE_NOW="${TURNSCOPE_NOW:-$(date -u +%Y-%m-%dT%H:%M:00Z)}"
 app=build/Turnscope.app/Contents/MacOS/Turnscope
 "$app" debug-sample "${usage_variant:-full}"
 echo "Home $home, frozen at $TURNSCOPE_NOW. Quit from the panel or with Ctrl-C."
-exec "$app"
+"$app" &
+pid=$!
+wait "$pid"
+pid=""
