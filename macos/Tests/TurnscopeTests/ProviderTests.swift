@@ -1,6 +1,7 @@
 import Foundation
-import Testing
+import Security
 import SQLite3
+import Testing
 @testable import Turnscope
 
 /// Each provider's reply, in the shapes seen live, read into limits. Every field the reader doesn't need is noise
@@ -175,9 +176,36 @@ import SQLite3
       })
     }
     let before = try contents()
-    let rows = try #require(OpenCodeDatabase.credentials(agent.appending(path: "opencode.db")))
+    let result = OpenCodeDatabase.credentials(agent.appending(path: "opencode.db"))
+    guard case .rows(let rows) = result else { Issue.record("Expected rows, got \(result)"); return }
     #expect(rows.map(\.id) == ["c1", "c2"] && rows.map(\.active) == [true, false])
     #expect(try contents() == before)
+  }
+
+  /// OpenCode 1.x databases without a `credential` table report `.noTable` so logins fall back to `auth.json`,
+  /// and duplicate Keychain items pick the newest modification date and target its account.
+  @Test func openCodeV1NoTableAndKeychainDuplicates() throws {
+    let work = FileManager.default.temporaryDirectory.appending(path: "turnscope-v1-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: work) }
+    let dbURL = work.appending(path: "opencode.db")
+    var db: OpaquePointer?
+    #expect(sqlite3_open(dbURL.path, &db) == SQLITE_OK)
+    #expect(sqlite3_exec(db, "CREATE TABLE session (id TEXT);", nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(db)
+    #expect(OpenCodeDatabase.credentials(dbURL) == .noTable)
+    #expect(!OpenCodeDatabase.hasCredentialTable(dbURL))
+
+    let items: [[String: Any]] = [
+      [kSecAttrService as String: Keychain.claudeService, kSecAttrAccount as String: "old-acct",
+       kSecAttrModificationDate as String: now - 60],
+      [kSecAttrService as String: Keychain.claudeService, kSecAttrAccount as String: "new-acct",
+       kSecAttrModificationDate as String: now],
+    ]
+    let picked = Keychain.claudeItems(from: items)[Keychain.claudeService]
+    #expect(picked == Keychain.Item(modified: now, account: "new-acct"))
+    #expect(Keychain.readArguments(service: Keychain.claudeService, account: picked?.account)
+      == ["find-generic-password", "-s", Keychain.claudeService, "-a", "new-acct", "-w"])
   }
 
   @Test(arguments: [

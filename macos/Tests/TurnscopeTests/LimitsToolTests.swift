@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 
 @testable import Turnscope
@@ -188,8 +189,23 @@ func limitsToolReturnsRealConfigsByteForByte(_ agent: Agent, _ file: String, _ o
   try home.write(".config/opencode/opencode.json", #"{"mcp": {"x": {"type": "local", "command": ["x"]}}}"#)
   _ = try await tool.turnOn(made: 0)
   #expect(home.read(".config/opencode/opencode.json")?.contains(#""x": {"type": "local", "command": ["x"]}, "turnscope""#) == true)
+
+  // OpenCode 1.x has opencode.db without a `credential` table and still uses `mcp`.
   try home.write(".config/opencode/opencode.json", "{}")
-  try home.write(".local/share/opencode/opencode.db", "")
+  let dbPath = home.url.appending(path: ".local/share/opencode/opencode.db")
+  try FileManager.default.createDirectory(at: dbPath.deletingLastPathComponent(), withIntermediateDirectories: true)
+  var db: OpaquePointer?
+  #expect(sqlite3_open(dbPath.path, &db) == SQLITE_OK)
+  #expect(sqlite3_exec(db, "CREATE TABLE session (id TEXT);", nil, nil, nil) == SQLITE_OK)
+  sqlite3_close(db)
+  #expect(try await tool.turnOn(made: 0) == 1)
+  #expect(home.read(".config/opencode/opencode.json")?.contains(#""servers": {"#) == false)
+
+  // OpenCode 2's `credential` table switches the layout to `mcp.servers`.
+  try home.write(".config/opencode/opencode.json", "{}")
+  #expect(sqlite3_open(dbPath.path, &db) == SQLITE_OK)
+  #expect(sqlite3_exec(db, "CREATE TABLE credential (id TEXT, integration_id TEXT, value TEXT, active INTEGER);", nil, nil, nil) == SQLITE_OK)
+  sqlite3_close(db)
   #expect(try await tool.turnOn(made: 0) == 2)
   #expect(home.read(".config/opencode/opencode.json")?.contains(#""servers": {"#) == true)
 }

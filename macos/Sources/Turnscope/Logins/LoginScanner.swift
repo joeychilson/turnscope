@@ -18,15 +18,17 @@ actor LoginScanner {
   private var homeStamp: FileStamp?
   private var claudeFolders: [URL] = []
   private var keychainStamp: FileStamp?
-  private var keychainItems: [String: Date] = [:]
-  private var keychainLogins: [String: (modified: Date, login: Login?)] = [:]
+  private var keychainItems: [String: Keychain.Item] = [:]
+  private var keychainItemsDirty = true
+  private var keychainLogins: [String: (item: Keychain.Item, login: Login?, readFailed: Bool)] = [:]
+  private var openCodeDB: (stamps: [FileStamp?], hasTable: Bool, logins: [Login])?
   private var daemonFolderStamp: FileStamp?
   private var daemons: [String: (stamp: FileStamp?, daemon: (pid: Int32, port: Int, token: String)?)] = [:]
 
-  func scan() async -> Scan {
+  func scan(retryKeychain: Bool = false) async -> Scan {
     let now = Env.now()
     if !isolated { processes.refresh() }
-    var logins = await claudeLogins(now: now)
+    var logins = await claudeLogins(now: now, retryKeychain: retryKeychain)
     logins += codexLogins(now: now)
     logins += openCodeLogins(now: now)
     logins += piLogins(now: now)
@@ -36,7 +38,7 @@ actor LoginScanner {
 
   // MARK: Agents
 
-  private func claudeLogins(now: Date) async -> [Login] {
+  private func claudeLogins(now: Date, retryKeychain: Bool) async -> [Login] {
     let homeNow = FileStamp(Env.home)
     if homeNow != homeStamp {
       homeStamp = homeNow
@@ -49,16 +51,26 @@ actor LoginScanner {
     var logins: [Login] = []
     if !isolated {
       let stamp = FileStamp(Keychain.file)
-      if stamp != keychainStamp {
+      let shouldRetry = retryKeychain || stamp != keychainStamp
+      if shouldRetry || keychainItemsDirty {
         keychainStamp = stamp
-        keychainItems = Keychain.claudeItems()
-        // A read that failed is tried again once the keychain changes.
-        keychainLogins = keychainLogins.filter { keychainItems[$0.key] != nil && $0.value.login != nil }
+        if let items = Keychain.claudeItems() {
+          keychainItems = items
+          keychainItemsDirty = false
+          keychainLogins = keychainLogins.filter { items[$0.key] != nil }
+        } else {
+          keychainItemsDirty = true
+        }
       }
-      for (service, modified) in keychainItems.sorted(by: { $0.key < $1.key }) {
-        if keychainLogins[service]?.modified != modified {
-          let data = await Keychain.read(service: service)
-          keychainLogins[service] = (modified, data.flatMap { AgentFiles.claude($0, source: "claude-code:\(service)", now: now) })
+      for (service, item) in keychainItems.sorted(by: { $0.key < $1.key }) {
+        let entry = keychainLogins[service]
+        if entry == nil || entry?.item != item || (entry?.readFailed == true && shouldRetry) {
+          if let data = await Keychain.read(service: service, account: item.account) {
+            keychainLogins[service] = (item, AgentFiles.claude(data, source: "claude-code:\(service)", now: now), false)
+          } else {
+            // Keep any previously valid login on transient failure (e.g. locked keychain) and retry on unlock/change.
+            keychainLogins[service] = (item, entry?.login, true)
+          }
         }
         if let login = keychainLogins[service]?.login { logins.append(login) }
       }
@@ -87,20 +99,40 @@ actor LoginScanner {
   private func openCodeLogins(now: Date) -> [Login] {
     let folder = Env.path(".local/share/opencode")
     let database = folder.appending(path: "opencode.db")
+    let authFile = folder.appending(path: "auth.json")
     let logins: [Login]
     if FileStamp.exists(database) {
-      logins = cached(database, also: [URL(fileURLWithPath: database.path + "-wal")]) {
-        (OpenCodeDatabase.credentials(database) ?? []).compactMap { row in
-          JSON.object(row.value).flatMap {
-            var login = AgentFiles.credential(row.integration, $0, source: "opencode:\(row.id)", agent: .opencode, now: now)
-            login?.active = row.active
-            return login
+      let stamps = [database, URL(fileURLWithPath: database.path + "-wal"), URL(fileURLWithPath: database.path + "-shm")]
+        .map(FileStamp.init)
+      if let hit = openCodeDB, hit.stamps == stamps {
+        logins = hit.hasTable
+          ? hit.logins
+          : cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+      } else {
+        switch OpenCodeDatabase.credentials(database) {
+        case .rows(let rows):
+          let parsed: [Login] = rows.compactMap { row in
+            JSON.object(row.value).flatMap {
+              var login = AgentFiles.credential(row.integration, $0, source: "opencode:\(row.id)", agent: .opencode, now: now)
+              login?.active = row.active
+              return login
+            }
           }
+          openCodeDB = (stamps, true, parsed)
+          logins = parsed
+        case .noTable:
+          openCodeDB = (stamps, false, [])
+          logins = cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+        case .busy:
+          // Transient SQLite lock: keep previously known logins and do not cache the stamps so the next scan retries.
+          logins = openCodeDB?.hasTable == true
+            ? (openCodeDB?.logins ?? [])
+            : cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
         }
       }
     } else {
-      let file = folder.appending(path: "auth.json")
-      logins = cached(file) { read(file).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+      openCodeDB = nil
+      logins = cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
     }
     let sessions = processes.sessions(of: .opencode)
     return logins.map { $0.active ? with($0, sessions: sessions) : $0 }
@@ -201,6 +233,8 @@ nonisolated enum ProcessKind: Equatable, Sendable {
 nonisolated struct ProcessEntry: Sendable {
   var name: String
   var parent: Int32
+  var startSec: UInt64
+  var startUsec: UInt64
   /// Read only for processes whose name could be an agent's.
   var path: String?
   var arguments: [String] = []
@@ -223,12 +257,13 @@ nonisolated enum Processes {
     return count > 0 ? Array(pids.prefix(Int(count))) : []
   }
 
-  static func info(_ pid: Int32) -> (name: String, parent: Int32)? {
+  static func info(_ pid: Int32) -> (name: String, parent: Int32, startSec: UInt64, startUsec: UInt64)? {
     var info = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
     guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
     let name = cString(info.pbi_name)
-    return (name.isEmpty ? cString(info.pbi_comm) : name, Int32(bitPattern: info.pbi_ppid))
+    return (name.isEmpty ? cString(info.pbi_comm) : name, Int32(bitPattern: info.pbi_ppid),
+            info.pbi_start_tvsec, info.pbi_start_tvusec)
   }
 
   static func path(_ pid: Int32) -> String? {
@@ -330,10 +365,14 @@ nonisolated struct ProcessTable {
     var next: [Int32: ProcessEntry] = [:]
     next.reserveCapacity(pids.count)
     for pid in pids {
-      if let known = entries[pid] {
+      guard let info = Processes.info(pid) else { continue }
+      if let known = entries[pid], known.startSec == info.startSec, known.startUsec == info.startUsec,
+        known.name == info.name
+      {
         next[pid] = known
-      } else if let info = Processes.info(pid) {
-        var entry = ProcessEntry(name: info.name, parent: info.parent)
+      } else {
+        var entry = ProcessEntry(name: info.name, parent: info.parent, startSec: info.startSec,
+                                 startUsec: info.startUsec)
         if Processes.isCandidate(info.name) { entry.inspect(pid) }
         next[pid] = entry
       }

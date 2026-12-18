@@ -122,13 +122,19 @@ import Sparkle
   }
 
   fileprivate func willInstallOnQuit(version: String, install: @escaping () -> Void) -> Bool {
-    if !panelIsOpen() {
-      install()
-      return true
-    }
     pendingInstall = install
     phase = .ready(version)
+    if !panelIsOpen() {
+      // Return true to Sparkle before invoking the immediate installation block.
+      Task { @MainActor [weak self] in self?.installIfClosed() }
+    }
     return true
+  }
+
+  fileprivate func didFinishUpdateCycle(error: (any Error)?) {
+    guard error != nil, case .ready = phase else { return }
+    pendingInstall = nil
+    phase = .current
   }
 
   fileprivate func didSkipUpdate() {
@@ -206,6 +212,10 @@ import Sparkle
   func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
     updates?.willInstallOnQuit(version: item.displayVersionString, install: immediateInstallHandler) ?? false
+  }
+
+  func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+    updates?.didFinishUpdateCycle(error: error)
   }
 
   // MARK: SPUStandardUserDriverDelegate

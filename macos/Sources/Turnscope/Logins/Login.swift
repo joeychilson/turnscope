@@ -148,35 +148,63 @@ nonisolated enum Keychain {
     return claudeService + "-" + SHA256.hash(data: Data(path.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
   }
 
+  struct Item: Equatable, Sendable {
+    var modified: Date
+    var account: String?
+  }
+
   /// Claude Code's items and when each last changed. Attributes only, which never prompts.
-  static func claudeItems() -> [String: Date] {
+  /// Returns nil on transient Keychain errors (e.g. locked keychain) so the scanner retries instead of dropping logins.
+  static func claudeItems() -> [String: Item]? {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecMatchLimit as String: kSecMatchLimitAll,
       kSecReturnAttributes as String: true,
     ]
     var result: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-      let items = result as? [[String: Any]]
-    else { return [:] }
-    var found: [String: Date] = [:]
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status == errSecItemNotFound { return [:] }
+    guard status == errSecSuccess, let items = result as? [[String: Any]] else { return nil }
+    return claudeItems(from: items)
+  }
+
+  static func claudeItems(from items: [[String: Any]]) -> [String: Item] {
+    var found: [String: Item] = [:]
     for item in items {
       guard let service = item[kSecAttrService as String] as? String, service.hasPrefix(claudeService) else { continue }
-      found[service] = item[kSecAttrModificationDate as String] as? Date ?? .distantPast
+      let modified = item[kSecAttrModificationDate as String] as? Date ?? .distantPast
+      let account = (item[kSecAttrAccount as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      let candidate = Item(modified: modified, account: account)
+      if let existing = found[service] {
+        if candidate.modified > existing.modified
+          || (candidate.modified == existing.modified && (candidate.account ?? "") > (existing.account ?? ""))
+        {
+          found[service] = candidate
+        }
+      } else {
+        found[service] = candidate
+      }
     }
     return found
   }
 
+  static func readArguments(service: String, account: String? = nil) -> [String] {
+    var args = ["find-generic-password", "-s", service]
+    if let account, !account.isEmpty { args += ["-a", account] }
+    args.append("-w")
+    return args
+  }
+
   /// An item's secret, read through `security`: Claude Code writes the item with that same tool, so its access list
   /// already trusts it and macOS never asks (the Security framework would put up a password prompt).
-  static func read(service: String) async -> Data? {
-    await Subprocess.output("/usr/bin/security", ["find-generic-password", "-s", service, "-w"])
+  static func read(service: String, account: String? = nil) async -> Data? {
+    await Subprocess.output("/usr/bin/security", readArguments(service: service, account: account))
   }
 }
 
 /// OpenCode 2's `credential` table, read without leaving a trace beside the database.
 nonisolated enum OpenCodeDatabase {
-  struct Credential {
+  struct Credential: Equatable, Sendable {
     var id: String
     var integration: String
     var value: Data
@@ -184,12 +212,27 @@ nonisolated enum OpenCodeDatabase {
     var active: Bool
   }
 
-  /// The rows, or nil when the database can't be read. SQLite must create or change no file beside it. With a `-wal`
+  enum ReadResult: Equatable, Sendable {
+    case rows([Credential])
+    /// Database exists (e.g. OpenCode 1.x) without a `credential` table: fall back to `auth.json`.
+    case noTable
+    /// Transient lock or read error: preserve previously cached logins and retry on the next scan.
+    case busy
+  }
+
+  /// True only when `opencode.db` has OpenCode 2's `credential` table (not OpenCode 1.x's session-only database).
+  static func hasCredentialTable(_ url: URL) -> Bool {
+    guard FileStamp.exists(url) else { return false }
+    if case .rows = credentials(url) { return true }
+    return false
+  }
+
+  /// Reads the `credential` table without creating or modifying any file beside the database. With a `-wal`
   /// and its `-shm` there, the newest rows live in the log, so it's opened read-only with the `-shm` read-only too;
   /// with neither, it's opened immutable. A `-wal` left without its `-shm` (OpenCode quit mid-write) can't be read
   /// in place without creating one, so a clone of both is read in a private folder: on APFS that's instant and takes no
   /// space. Where cloning isn't possible, only the main file is read: all but the last writes.
-  static func credentials(_ url: URL) -> [Credential]? {
+  static func credentials(_ url: URL) -> ReadResult {
     let wal = url.path + "-wal"
     switch (FileStamp.exists(URL(fileURLWithPath: wal)), FileStamp.exists(URL(fileURLWithPath: url.path + "-shm"))) {
     case (true, true): return rows(url, "readonly_shm=1")
@@ -205,27 +248,33 @@ nonisolated enum OpenCodeDatabase {
     }
   }
 
-  private static func rows(_ url: URL, _ option: String) -> [Credential]? {
-    guard let path = url.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+  private static func rows(_ url: URL, _ option: String) -> ReadResult {
+    guard let path = url.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return .busy }
     let uri = "file:\(path)?mode=ro" + (option.isEmpty ? "" : "&" + option)
     var db: OpaquePointer?
     defer { sqlite3_close_v2(db) }
     guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK
-    else { return nil }
+    else { return .busy }
     sqlite3_busy_timeout(db, 250)
     var statement: OpaquePointer?
     defer { sqlite3_finalize(statement) }
     let sql = "SELECT id, integration_id, value, active FROM credential"
-    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
-    var rows: [Credential] = []
-    while sqlite3_step(statement) == SQLITE_ROW {
-      guard let id = text(statement, 0), let integration = text(statement, 1), let value = text(statement, 2) else {
-        continue
-      }
-      let active = sqlite3_column_type(statement, 3) == SQLITE_NULL || sqlite3_column_int64(statement, 3) != 0
-      rows.append(Credential(id: id, integration: integration, value: Data(value.utf8), active: active))
+    let prepared = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
+    guard prepared == SQLITE_OK else {
+      let message = db.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? ""
+      return prepared == SQLITE_ERROR && message.contains("no such table") ? .noTable : .busy
     }
-    return rows
+    var rows: [Credential] = []
+    var step = sqlite3_step(statement)
+    while step == SQLITE_ROW {
+      if let id = text(statement, 0), let integration = text(statement, 1), let value = text(statement, 2) {
+        let active = sqlite3_column_type(statement, 3) == SQLITE_NULL || sqlite3_column_int64(statement, 3) != 0
+        rows.append(Credential(id: id, integration: integration, value: Data(value.utf8), active: active))
+      }
+      step = sqlite3_step(statement)
+    }
+    guard step == SQLITE_DONE else { return .busy }
+    return .rows(rows)
   }
 
   private static func text(_ statement: OpaquePointer?, _ column: Int32) -> String? {

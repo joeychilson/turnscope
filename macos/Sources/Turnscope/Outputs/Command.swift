@@ -209,9 +209,12 @@ nonisolated enum Caller {
         return Found(agent: agent, accounts: unique(holding.map(\.accountID)))
       }
       guard let info = Processes.info(pid),
-        case .session(let agent)? = Processes.classify(
-          name: info.name, path: Processes.path(pid), arguments: Processes.arguments(pid))
+        let kind = Processes.classify(name: info.name, path: Processes.path(pid), arguments: Processes.arguments(pid))
       else { continue }
+      let agent: Agent = switch kind {
+      case .session(let agent): agent
+      case .languageServer: .antigravity
+      }
       let sources: [String]
       if agent == .claudeCode {
         sources = ["claude-code:" + Keychain.service(for: claudeFolder(of: pid))]

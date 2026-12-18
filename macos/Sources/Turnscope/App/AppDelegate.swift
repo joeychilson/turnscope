@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusItem: StatusItem?
   private let notifier = Notifier()
   private var wake: NotificationCenter.ObservationToken?
+  private var unlock: NSObjectProtocol?
 
   static func run() {
     let app = NSApplication.shared
@@ -69,6 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     wake = NSWorkspace.shared.notificationCenter.addObserver(of: NSWorkspace.shared, for: .didWake) { _ in
       debugLog("woke")
       engine.wake()
+    }
+    unlock = DistributedNotificationCenter.default().addObserver(
+      forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
+    ) { _ in
+      MainActor.assumeIsolated {
+        debugLog("unlocked")
+        engine.wake()
+      }
     }
     Task {
       var online: Bool?

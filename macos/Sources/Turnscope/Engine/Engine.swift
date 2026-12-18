@@ -44,6 +44,7 @@ import Observation
   @ObservationIgnored private var readAllAfter: Date?
   @ObservationIgnored private var nextScan = Date.distantPast
   @ObservationIgnored private var scanGeneration = 0
+  @ObservationIgnored private var retryKeychain = false
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var sleeper: Task<Void, Never>?
   @ObservationIgnored private var saving: Task<Void, Never>?
@@ -115,17 +116,19 @@ import Observation
 
   func panelOpened() {
     panelOpen = true
+    retryKeychain = true
     poke()
   }
 
   func panelClosed() { panelOpen = false }
 
-  /// On wake, and when the network comes back: look again and read at once, retrying anything whose last try never
-  /// reached its provider.
+  /// On wake, unlock, and when the network comes back: look again and read at once, retrying failed keychain reads
+  /// without cancelling healthy in-flight requests.
   func wake() {
     readAllAfter = Env.now()
     nextScan = .distantPast
     scanGeneration += 1
+    retryKeychain = true
     poke()
   }
 
@@ -168,7 +171,9 @@ import Observation
   }
 
   private func scan() async {
-    let scan = await scanner.scan()
+    let retry = retryKeychain
+    retryKeychain = false
+    let scan = await scanner.scan(retryKeychain: retry)
     guard !Task.isCancelled else { return }
     found = Dictionary(scan.logins.map { ($0.source, $0) }, uniquingKeysWith: { first, _ in first })
     let now = Env.now()

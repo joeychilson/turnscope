@@ -156,7 +156,8 @@ nonisolated struct LimitsTool: Sendable {
         return ["mcp"]
       }
     }
-    return exists(at(".local/share/opencode/opencode.db")) ? ["mcp", "servers"] : ["mcp"]
+    return OpenCodeDatabase.hasCredentialTable(URL(fileURLWithPath: at(".local/share/opencode/opencode.db")))
+      ? ["mcp", "servers"] : ["mcp"]
   }
 
   private func runsThisCopy(_ text: JSONText, _ entry: Int) -> Bool {
