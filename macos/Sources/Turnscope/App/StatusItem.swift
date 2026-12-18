@@ -212,7 +212,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     clickAway = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
       [weak self] _ in MainActor.assumeIsolated { self?.close() }
     }
-    model.engine.panelOpened()
   }
 
   func close() {
@@ -222,7 +221,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     if let clickAway { NSEvent.removeMonitor(clickAway) }
     clickAway = nil
     model.didClose()
-    model.engine.panelClosed()
     onClose?()
   }
 

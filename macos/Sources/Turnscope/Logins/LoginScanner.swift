@@ -13,7 +13,7 @@ nonisolated struct Scan: Sendable {
 actor LoginScanner {
   private let isolated = Env.isIsolated
   private var processes = ProcessTable()
-  private var files: [String: (stamps: [FileStamp?], logins: [Login])] = [:]
+  private var files: [String: (stamp: FileStamp?, logins: [Login])] = [:]
   private var sessionFolders: [String: (stamp: FileStamp?, pids: [Int32])] = [:]
   private var homeStamp: FileStamp?
   private var claudeFolders: [URL] = []
@@ -100,14 +100,15 @@ actor LoginScanner {
     let folder = Env.path(".local/share/opencode")
     let database = folder.appending(path: "opencode.db")
     let authFile = folder.appending(path: "auth.json")
+    func fallback() -> [Login] {
+      cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+    }
     let logins: [Login]
     if FileStamp.exists(database) {
       let stamps = [database, URL(fileURLWithPath: database.path + "-wal"), URL(fileURLWithPath: database.path + "-shm")]
         .map(FileStamp.init)
       if let hit = openCodeDB, hit.stamps == stamps {
-        logins = hit.hasTable
-          ? hit.logins
-          : cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+        logins = hit.hasTable ? hit.logins : fallback()
       } else {
         switch OpenCodeDatabase.credentials(database) {
         case .rows(let rows):
@@ -122,17 +123,15 @@ actor LoginScanner {
           logins = parsed
         case .noTable:
           openCodeDB = (stamps, false, [])
-          logins = cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+          logins = fallback()
         case .busy:
           // Transient SQLite lock: keep previously known logins and do not cache the stamps so the next scan retries.
-          logins = openCodeDB?.hasTable == true
-            ? (openCodeDB?.logins ?? [])
-            : cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+          logins = openCodeDB?.hasTable == true ? (openCodeDB?.logins ?? []) : fallback()
         }
       }
     } else {
       openCodeDB = nil
-      logins = cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
+      logins = fallback()
     }
     let sessions = processes.sessions(of: .opencode)
     return logins.map { $0.active ? with($0, sessions: sessions) : $0 }
@@ -207,11 +206,11 @@ actor LoginScanner {
     return (sessionFolders[directory.path]?.pids ?? []).filter { processes.isClaude($0) }
   }
 
-  private func cached(_ file: URL, also companions: [URL] = [], read: () -> [Login]) -> [Login] {
-    let stamps = ([file] + companions).map(FileStamp.init)
-    if let hit = files[file.path], hit.stamps == stamps { return hit.logins }
-    let logins = stamps[0] == nil ? [] : read()
-    files[file.path] = (stamps, logins)
+  private func cached(_ file: URL, read: () -> [Login]) -> [Login] {
+    let stamp = FileStamp(file)
+    if let hit = files[file.path], hit.stamp == stamp { return hit.logins }
+    let logins = stamp == nil ? [] : read()
+    files[file.path] = (stamp, logins)
     return logins
   }
 

@@ -37,3 +37,44 @@ func state(_ accounts: [(id: String, provider: Provider, limits: [Limit])], sess
 func object(_ text: String) -> JSONObject? {
   JSON.object(Data(text.utf8))
 }
+
+/// A throwaway home folder, removed when the test ends.
+final class TempHome {
+  let url: URL
+  var path: String { url.path }
+
+  init() throws {
+    url = FileManager.default.temporaryDirectory.appending(path: "turnscope-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+  }
+
+  deinit { try? FileManager.default.removeItem(at: url) }
+
+  func write(_ relative: String, _ text: String, mode: Int = 0o644) throws {
+    let file = url.appending(path: relative)
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(text.utf8).write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path)
+  }
+
+  func read(_ relative: String) -> String? {
+    (try? Data(contentsOf: url.appending(path: relative))).map { String(decoding: $0, as: UTF8.self) }
+  }
+
+  /// Every file, folder and link under the home folder, with its bytes and permissions.
+  func snapshot() -> [String: String] {
+    var out: [String: String] = [:]
+    let fm = FileManager.default
+    for case let relative as String in fm.enumerator(atPath: path)! {
+      let full = path + "/" + relative
+      let attributes = (try? fm.attributesOfItem(atPath: full)) ?? [:]
+      let mode = attributes[.posixPermissions] as? Int ?? 0
+      switch attributes[.type] as? FileAttributeType {
+      case .typeSymbolicLink: out[relative] = "link → " + ((try? fm.destinationOfSymbolicLink(atPath: full)) ?? "")
+      case .typeDirectory: out[relative] = "folder \(String(mode, radix: 8))"
+      default: out[relative] = "\(String(mode, radix: 8)) " + (read(relative) ?? "")
+      }
+    }
+    return out
+  }
+}

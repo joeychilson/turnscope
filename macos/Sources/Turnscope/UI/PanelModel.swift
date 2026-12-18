@@ -58,8 +58,8 @@ import SwiftUI
   let commandLink = CommandLinkState()
   let updates: Updates
 
-  // Views must read PanelModel's mirrored properties, never `engine.snapshot` (which ticks every minute even when closed).
-  @ObservationIgnored let engine: Engine
+  // Views read PanelModel's mirrored properties, never Engine directly (which ticks every minute even when closed).
+  @ObservationIgnored private let engine: Engine
   @ObservationIgnored let wording = Wording.current
   @ObservationIgnored var close: () -> Void = {}
   /// What the pointer is over, outermost first: a row, then the Hide inside it.
@@ -94,12 +94,14 @@ import SwiftUI
       let changes = Observations { (engine.snapshot, engine.lookingForLogins, engine.refreshing, engine.settings) }
       for await _ in changes { self?.mirror() }
     }
+    engine.panelOpened()
   }
 
   /// After the panel left the screen: fresh for next time (the list, nothing open or lit, scrolled to the top).
   func didClose() {
     mirroring?.cancel()
     mirroring = nil
+    engine.panelClosed()
     if pages != [.list] { pages = [.list] }
     if openRow != nil { openRow = nil }
     if !openFolds.isEmpty { openFolds = [] }
@@ -117,6 +119,16 @@ import SwiftUI
     if lookingForLogins != engine.lookingForLogins { lookingForLogins = engine.lookingForLogins }
     if refreshing != engine.refreshing { refreshing = engine.refreshing }
     if settings != engine.settings { settings = engine.settings }
+  }
+
+  private func updateEngine(_ change: (inout State) -> Void) {
+    engine.update(change)
+    mirror()
+  }
+
+  func setNickname(_ text: String, for id: String) {
+    engine.setNickname(text, for: id)
+    mirror()
   }
 
   // MARK: What's on each page
@@ -239,7 +251,7 @@ import SwiftUI
     default:
       if event.keyCode == 53 {
         // Esc puts a nickname back as it was (the engine skips it if nothing changed).
-        if case .nickname(let id)? = editing { engine.setNickname(nicknameBefore ?? "", for: id) }
+        if case .nickname(let id)? = editing { setNickname(nicknameBefore ?? "", for: id) }
         if editing != nil { finishEditing() } else if pages.count > 1 { back(byKeys: true) } else { close() }
       } else if editing != nil {
         return false
@@ -277,15 +289,12 @@ import SwiftUI
   func beginEditing(_ item: Item) {
     set(item, light)
     guard editing != item else { return }
-    if editing != nil { mirror() }
     editing = item
-    // The engine's own: the mirror can be a turn behind what was just typed.
-    if case .nickname(let id) = item { nicknameBefore = engine.snapshot.row(id)?.nickname }
+    if case .nickname(let id) = item { nicknameBefore = snapshot.row(id)?.nickname }
   }
 
   func finishEditing() {
     guard editing != nil else { return }
-    mirror()
     editing = nil
     NSApp.keyWindow?.makeFirstResponder(nil)
   }
@@ -329,8 +338,7 @@ import SwiftUI
     case .hide(let id), .show(let id):
       guard let row = snapshot.row(id) else { return }
       if openRow == id { openRow = nil }
-      engine.update { $0.accounts[id]?.hidden = !row.hidden }
-      mirror()
+      updateEngine { $0.accounts[id]?.hidden = !row.hidden }
     case .fold(let kind):
       if openFolds.contains(kind) { openFolds.remove(kind) } else { openFolds.insert(kind) }
     case .settings:
@@ -340,15 +348,13 @@ import SwiftUI
     case .back:
       back(byKeys: byKeys)
     case .card(let style):
-      engine.update { $0.settings.menuBar = style }
-      mirror()
+      updateEngine { $0.settings.menuBar = style }
     case .topic(let page):
       push(page)
     case .openAtLogin:
       flipOpenAtLogin()
     case .updateAutomatically:
-      engine.update { $0.settings.updateAutomatically.toggle() }
-      mirror()
+      updateEngine { $0.settings.updateAutomatically.toggle() }
       updates.settingsChanged()
     case .copyDiagnostics:
       copyDiagnostics()
@@ -357,8 +363,7 @@ import SwiftUI
     case .openNotificationSettings:
       NSWorkspace.shared.open(Notifier.settingsURL)
     case .notify(let kind):
-      engine.update { $0.settings[keyPath: Settings.notifies(kind)].toggle() }
-      mirror()
+      updateEngine { $0.settings[keyPath: Settings.notifies(kind)].toggle() }
     case .limitsTool(let agent):
       limitsTools.flip(agent)
     case .commandLink:

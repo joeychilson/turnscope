@@ -5,20 +5,18 @@ import Testing
 /// The state file is the person's nicknames, hidden accounts and settings: never lost, never half-written, and a
 /// newer build's file is never overwritten.
 @Suite struct StoreTests {
-  let folder = FileManager.default.temporaryDirectory.appending(path: "turnscope-store-\(UUID().uuidString)")
-  var url: URL { folder.appending(path: "Turnscope/state.json") }
+  let home: TempHome
+  var url: URL { home.url.appending(path: "Turnscope/state.json") }
 
-  func write(_ text: String) throws {
-    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(text.utf8).write(to: url)
-  }
+  init() throws { home = try TempHome() }
+
+  func write(_ text: String) throws { try home.write("Turnscope/state.json", text) }
 
   func files() -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []).sorted()
   }
 
   @Test func migratesSchema2StateWithoutDataLoss() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     try write("""
       {
         "schema": 2,
@@ -70,7 +68,6 @@ import Testing
   }
 
   @Test func roundTrips() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let original = sample(at: now)
     let (fresh, store) = Store.load(url, now: now)
     #expect(fresh == State() && store.writable)
@@ -84,7 +81,6 @@ import Testing
   @Test(arguments: ["{ not json", #"{"schema": 1, "accounts": {}}"#, #"{"schema": 2, "accounts": 7}"#,
                     #"{"schema": 3, "accounts": 7}"#, "", #"{"schema": 1e300}"#])
   func setsAsideWhatItCantRead(_ text: String) throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     try write(text)
     let (state, store) = Store.load(url, now: now)
     #expect(state == State())
@@ -97,7 +93,6 @@ import Testing
   }
 
   @Test func leavesANewerFormatAlone() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let newer = #"{"schema": 4, "accounts": {"x": {"future": true}}}"#
     try write(newer)
     let (state, store) = Store.load(url, now: now)
@@ -109,7 +104,6 @@ import Testing
   }
 
   @Test func theCommandWhileTheAppRunsSetsNothingAside() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     try write("garbage")
     let (_, store) = Store.load(url, setAside: false, now: now)
     #expect(!store.writable)
@@ -117,7 +111,6 @@ import Testing
   }
 
   @Test @MainActor func handoverSavesPendingChangesAndRejectsLateWrites() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let store = Store(url: url, writable: true)
     let engine = Engine(state: State(), store: store, mode: .app)
     engine.start()
@@ -134,7 +127,6 @@ import Testing
   }
 
   @Test func savesAtomically() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let store = Store(url: url, writable: true)
     try store.save(sample(at: now))
     let inode = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int

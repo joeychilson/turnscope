@@ -434,7 +434,7 @@ private struct NicknameField: View {
           .onAppear { focused = true }
           .onChange(of: text) {
             if text.count > Clean.nickname { text = String(text.prefix(Clean.nickname)) }
-            if model.editing == item { model.engine.setNickname(text, for: row.id) }
+            if model.editing == item { model.setNickname(text, for: row.id) }
           }
           .onChange(of: focused) {
             if !focused, model.editing == item { model.finishEditing() }

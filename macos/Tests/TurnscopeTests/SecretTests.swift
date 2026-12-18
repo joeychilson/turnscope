@@ -95,9 +95,8 @@ import Testing
   }
 
   @Test func neverInTheStateFile() throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "turnscope-test-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let store = Store(url: folder.appending(path: "state.json"), writable: true)
+    let home = try TempHome()
+    let store = Store(url: home.url.appending(path: "state.json"), writable: true)
     try store.save(Self.populated())
     let saved = try String(contentsOf: store.url, encoding: .utf8)
     for secret in Self.forbidden { #expect(!saved.contains(secret)) }

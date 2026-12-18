@@ -154,12 +154,11 @@ import Testing
   /// is created or changed.
   @Test(arguments: [false, true]) func openCodeDatabaseLeavesNoTrace(withShm: Bool) throws {
     let files = FileManager.default
-    let work = files.temporaryDirectory.appending(path: "turnscope-test-\(UUID().uuidString)")
-    let agent = work.appending(path: "opencode")
+    let work = try TempHome()
+    let agent = work.url.appending(path: "opencode")
     try files.createDirectory(at: agent, withIntermediateDirectories: true)
-    defer { try? files.removeItem(at: work) }
     var db: OpaquePointer?
-    #expect(sqlite3_open(work.appending(path: "opencode.db").path, &db) == SQLITE_OK)
+    #expect(sqlite3_open(work.url.appending(path: "opencode.db").path, &db) == SQLITE_OK)
     #expect(sqlite3_exec(db, """
       PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
       CREATE TABLE credential (id TEXT, integration_id TEXT, value TEXT, active INTEGER);
@@ -167,7 +166,7 @@ import Testing
       """, nil, nil, nil) == SQLITE_OK)
     // Copied while the writer is open, as an agent that quit mid-write leaves it.
     for name in ["opencode.db", "opencode.db-wal"] + (withShm ? ["opencode.db-shm"] : []) {
-      try files.copyItem(at: work.appending(path: name), to: agent.appending(path: name))
+      try files.copyItem(at: work.url.appending(path: name), to: agent.appending(path: name))
     }
     sqlite3_close(db)
     func contents() throws -> [String: Data] {
@@ -185,10 +184,8 @@ import Testing
   /// OpenCode 1.x databases without a `credential` table report `.noTable` so logins fall back to `auth.json`,
   /// and duplicate Keychain items pick the newest modification date and target its account.
   @Test func openCodeV1NoTableAndKeychainDuplicates() throws {
-    let work = FileManager.default.temporaryDirectory.appending(path: "turnscope-v1-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: work) }
-    let dbURL = work.appending(path: "opencode.db")
+    let work = try TempHome()
+    let dbURL = work.url.appending(path: "opencode.db")
     var db: OpaquePointer?
     #expect(sqlite3_open(dbURL.path, &db) == SQLITE_OK)
     #expect(sqlite3_exec(db, "CREATE TABLE session (id TEXT);", nil, nil, nil) == SQLITE_OK)
