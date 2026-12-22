@@ -23,13 +23,6 @@ import Observation
   /// Posts a notice (the app sets this; a newer notice for the same `accountID` replaces the last).
   @ObservationIgnored var post: ((Notice) -> Void)?
 
-  private struct ActiveRead {
-    let token: UUID
-    let source: String
-    let fingerprint: String
-    let task: Task<Void, Never>?
-  }
-
   /// Everything remembered. Change it only through the methods below, so it's saved and the snapshot follows.
   @ObservationIgnored private(set) var state: State
   @ObservationIgnored let store: Store
@@ -39,11 +32,11 @@ import Observation
   @ObservationIgnored private let scanner = LoginScanner()
   /// The last scan's logins by where they were found. Secrets live here, in memory only.
   @ObservationIgnored private var found: [String: Login] = [:]
-  @ObservationIgnored private var activeReads: [String: ActiveRead] = [:]
+  /// Accounts being read now.
+  @ObservationIgnored private var reading: Set<String> = []
   @ObservationIgnored private var panelOpen = false
   @ObservationIgnored private var readAllAfter: Date?
   @ObservationIgnored private var nextScan = Date.distantPast
-  @ObservationIgnored private var scanGeneration = 0
   @ObservationIgnored private var retryKeychain = false
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var sleeper: Task<Void, Never>?
@@ -73,14 +66,8 @@ import Observation
   func stop() {
     loop?.cancel()
     sleeper?.cancel()
-    refreshTimer?.cancel()
-    activeReads.values.forEach { $0.task?.cancel() }
     flush()
     loop = nil
-    sleeper = nil
-    refreshTimer = nil
-    activeReads.removeAll()
-    if refreshing { refreshing = false }
   }
 
   /// One pass for the command and the limits tool: look for logins, read every account whose reading is older than a
@@ -88,13 +75,7 @@ import Observation
   func refreshOnce() async {
     guard !frozen else { return }
     await scan()
-    let dueReads = due(at: Env.now(), maxAge: Schedule.command)
-    await withTaskGroup(of: Void.self) { group in
-      for (id, login) in dueReads {
-        let token = beginRead(id, login: login, task: nil)
-        group.addTask { await self.finishRead(id, login, token: token) }
-      }
-    }
+    for read in startReads(maxAge: Schedule.command) { await read.value }
     refreshSnapshot()
   }
 
@@ -122,12 +103,10 @@ import Observation
 
   func panelClosed() { panelOpen = false }
 
-  /// On wake, unlock, and when the network comes back: look again and read at once, retrying failed keychain reads
-  /// without cancelling healthy in-flight requests.
+  /// On wake, unlock, and when the network comes back: look again and read at once, retrying failed keychain reads.
   func wake() {
     readAllAfter = Env.now()
     nextScan = .distantPast
-    scanGeneration += 1
     retryKeychain = true
     poke()
   }
@@ -153,17 +132,12 @@ import Observation
     while !Task.isCancelled {
       if !frozen {
         if Env.now() >= nextScan {
-          let generation = scanGeneration
+          // Set first, so `wake()` during the scan still gets its own.
+          nextScan = Env.now() + Schedule.scanEvery
           await scan()
           guard !Task.isCancelled else { return }
-          // Keep an immediate rescan requested by `wake()` while `scan()` was suspended.
-          if scanGeneration == generation { nextScan = Env.now() + Schedule.scanEvery }
         }
-        for (id, login) in due(at: Env.now(), maxAge: panelOpen ? Schedule.panelOpen : nil) {
-          let token = UUID()
-          let task = Task { await finishRead(id, login, token: token) }
-          _ = beginRead(id, login: login, task: task, token: token)
-        }
+        startReads(maxAge: panelOpen ? Schedule.panelOpen : nil)
       }
       refreshSnapshot()
       await sleep(until: nextWake())
@@ -179,41 +153,29 @@ import Observation
     let now = Env.now()
     state.settleClock(at: now)
     state.apply(scan, at: now)
-    // Cancel any in-flight read whose login disappeared, changed secret, or moved to another account.
-    for (id, active) in activeReads {
-      let current = state.logins[active.source]
-      if current?.fingerprint != active.fingerprint || current?.accountID != id {
-        active.task?.cancel()
-        activeReads.removeValue(forKey: id)
-      }
-    }
-    updateRefreshing()
     lookingForLogins = false
     changed()
   }
 
-  private func scheduledRead(for id: String, at now: Date, maxAge: TimeInterval?) -> (login: Login, at: Date)? {
-    guard activeReads[id] == nil, let source = state.preferredSource(of: id), let login = found[source],
-      let next = Schedule.next(id, in: state, at: now, maxAge: maxAge, readAllAfter: readAllAfter)
-    else { return nil }
-    return (login, next)
-  }
-
-  private func due(at now: Date, maxAge: TimeInterval?) -> [(String, Login)] {
-    state.accounts.keys.sorted().compactMap { id in
-      guard let scheduled = scheduledRead(for: id, at: now, maxAge: maxAge), scheduled.at <= now else { return nil }
-      return (id, scheduled.login)
+  /// Every account that could be read now, and when it's due.
+  private func scheduled(maxAge: TimeInterval?) -> [(id: String, login: Login, at: Date)] {
+    let now = Env.now()
+    return state.accounts.keys.sorted().compactMap { id in
+      guard !reading.contains(id), let login = state.preferredSource(of: id).flatMap({ found[$0] }),
+        let at = Schedule.next(id, in: state, at: now, maxAge: maxAge, readAllAfter: readAllAfter)
+      else { return nil }
+      return (id, login, at)
     }
   }
 
-  /// Marks `id` in flight before yielding, so `nextWake()` never schedules an immediate wake for a read just started.
-  private func beginRead(_ id: String, login: Login, task: Task<Void, Never>?, token: UUID = UUID()) -> UUID {
-    activeReads[id] = ActiveRead(token: token, source: login.source, fingerprint: login.fingerprint, task: task)
+  @discardableResult private func startReads(maxAge: TimeInterval?) -> [Task<Void, Never>] {
+    let now = Env.now(), due = scheduled(maxAge: maxAge).filter { $0.at <= now }
+    reading.formUnion(due.map(\.id))
     updateRefreshing()
-    return token
+    return due.map { read in Task { await self.read(read.id, read.login) } }
   }
 
-  private func finishRead(_ id: String, _ login: Login, token: UUID) async {
+  private func read(_ id: String, _ login: Login) async {
     let checkIdentity = Schedule.checksIdentity(id, in: state, via: login.source, at: Env.now())
     let result: Result<Fetched, Failure>
     do {
@@ -221,20 +183,15 @@ import Observation
     } catch {
       result = .failure(error)
     }
-    if activeReads[id]?.token == token { activeReads.removeValue(forKey: id) }
+    reading.remove(id)
     updateRefreshing()
-    guard !Task.isCancelled, mode == .command || loop != nil else { return }
-    // Drop late replies if the login was renewed, signed out, or moved while the request was in flight.
-    guard let current = state.logins[login.source],
-      current.fingerprint == login.fingerprint,
-      current.accountID == id
-    else {
-      poke()
-      return
+    guard mode == .command || loop != nil else { return }
+    // A late reply is dropped if the login was renewed, signed out, or moved meanwhile.
+    if let current = state.logins[login.source], current.fingerprint == login.fingerprint, current.accountID == id {
+      let now = Env.now()
+      state.settleClock(at: now)
+      changed(state.apply(result, for: id, via: login.source, at: now, notices: mode == .app))
     }
-    let now = Env.now()
-    state.settleClock(at: now)
-    changed(state.apply(result, for: id, via: login.source, at: now, notices: mode == .app))
     poke()
   }
 
@@ -243,8 +200,7 @@ import Observation
     let now = Env.now()
     let minute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60 + 60)
     guard !frozen else { return minute }
-    let maxAge = panelOpen ? Schedule.panelOpen : nil
-    let reads = state.accounts.keys.compactMap { scheduledRead(for: $0, at: now, maxAge: maxAge)?.at }
+    let reads = scheduled(maxAge: panelOpen ? Schedule.panelOpen : nil).map(\.at)
     return ([nextScan, minute] + reads).min() ?? minute
   }
 
@@ -283,24 +239,21 @@ import Observation
       events += state.reconcileNotices(for: next)
       if state.accounts != before { scheduleSave() }
     }
-    if next != snapshot { snapshot = next }
-    if settings != state.settings { settings = state.settings }
+    snapshot = next
+    settings = state.settings
     for event in events {
       if let notice = Wording.current.notice(event, in: next) { post?(notice) }
     }
   }
 
+  /// Shown once reads have taken a second.
   private func updateRefreshing() {
-    if activeReads.isEmpty {
+    if reading.isEmpty {
       refreshTimer?.cancel()
       refreshTimer = nil
-      if refreshing { refreshing = false }
-    } else if refreshTimer == nil, !refreshing {
-      refreshTimer = Task {
-        guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
-        refreshTimer = nil
-        refreshing = !activeReads.isEmpty
-      }
+      refreshing = false
+    } else if refreshTimer == nil {
+      refreshTimer = Task { if (try? await Task.sleep(for: .seconds(1))) != nil { refreshing = !reading.isEmpty } }
     }
   }
 }
