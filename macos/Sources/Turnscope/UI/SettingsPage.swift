@@ -44,8 +44,8 @@ private struct SettingsFooter: View {
       Spacer(minLength: 8)
       if updates.phase == .current {
         TextButton(title: model.copied ? Wording.copied : Wording.copyDiagnostics, item: .copyDiagnostics)
-      } else if let action = updates.action {
-        SmallButton(title: model.wording.updateButton(action), item: .update(action))
+      } else {
+        SmallButton(title: model.wording.updateButton(updates.phase), item: .update)
           .fixedSize()
       }
     }

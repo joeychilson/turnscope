@@ -23,17 +23,14 @@ import Testing
   let panel = PanelModel(engine: engine, updates: updates)
   var closes = 0
 
-  #expect(updates.action == nil)
   #expect(panel.items(on: .settings).last == .copyDiagnostics)
 
   updates.pretend("available")
-  #expect(updates.action == .update)
-  #expect(panel.items(on: .settings).last == .update(.update))
+  #expect(panel.items(on: .settings).last == .update)
 
   updates.pretend("ready")
-  #expect(updates.action == .restart)
-  #expect(panel.items(on: .settings).last == .update(.restart))
-  updates.press(.restart) { closes += 1 }
+  #expect(panel.items(on: .settings).last == .update)
+  updates.press { closes += 1 }
   #expect(closes == 1)
 }
 

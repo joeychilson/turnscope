@@ -18,7 +18,7 @@ import SwiftUI
     case card(Settings.MenuBar)
     case topic(Page)
     case openAtLogin, updateAutomatically, copyDiagnostics
-    case update(Updates.Action)
+    case update
     case openNotificationSettings
     case notify(NoticeEvent.Kind)
     case limitsTool(Agent)
@@ -117,9 +117,7 @@ import SwiftUI
       var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .topic(.notifications), .topic(.agents),
                            .topic(.accounts), .openAtLogin]
       if updates.canUpdate { items.append(.updateAutomatically) }
-      if updates.phase == .current { items.append(.copyDiagnostics) }
-      if let action = updates.action { items.append(.update(action)) }
-      return items
+      return items + [updates.phase == .current ? .copyDiagnostics : .update]
     case .notifications:
       // Turned off in System Settings, the switches wait greyed until it's on again.
       return notificationsOffInSystem
@@ -286,8 +284,7 @@ import SwiftUI
     let after = items(on: page)
     guard !after.contains(lit) else { return }
     // A disappearing Update button must not move Return onto the automatic-update switch.
-    if case .update = lit { return self.lit = nil }
-    guard !after.isEmpty else { return self.lit = nil }
+    guard lit != .update, !after.isEmpty else { return self.lit = nil }
     let account: String? = switch lit { case .row(let id), .hide(let id): id; default: nil }
     if byKeys, let account, snapshot.row(account)?.hidden == false, after.contains(.row(account)) {
       return self.lit = .row(account)
@@ -326,8 +323,8 @@ import SwiftUI
       updates.settingsChanged()
     case .copyDiagnostics:
       copyDiagnostics()
-    case .update(let action):
-      updates.press(action, closePanel: close)
+    case .update:
+      updates.press(closePanel: close)
     case .openNotificationSettings:
       NSWorkspace.shared.open(Notifier.settingsURL)
     case .notify(let kind):

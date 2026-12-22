@@ -15,21 +15,11 @@ import Sparkle
     case ready(String)
   }
 
-  nonisolated enum Action: Hashable { case update, restart }
-
   private(set) var phase = Phase.current
   /// Whether Sparkle is active for this copy (controls the "Update automatically" switch in Settings).
   private(set) var canUpdate = false
   /// Running from a read-only disk image or App Translocation: nothing may point at this copy.
   let onDiskImage: Bool
-
-  var action: Action? {
-    switch phase {
-    case .current: nil
-    case .available: .update
-    case .ready: .restart
-    }
-  }
 
   /// Whether the panel is on screen: an automatic update waits until it closes.
   @ObservationIgnored var panelIsOpen: () -> Bool = { false }
@@ -71,16 +61,12 @@ import Sparkle
     updater.checkForUpdateInformation()
   }
 
-  func press(_ action: Action, closePanel: () -> Void) {
-    guard self.action == action else { return }
-    switch action {
-    case .update:
-      closePanel()
+  /// Settings' button: Update shows Sparkle's window; Restart now installs what's ready, as closing the panel does.
+  func press(closePanel: () -> Void) {
+    closePanel()
+    if case .available = phase {
       NSApp.activate()
       controller?.checkForUpdates(nil)
-    case .restart:
-      // Closing the panel installs the ready update through the same path as clicking away.
-      closePanel()
     }
   }
 
