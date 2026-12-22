@@ -8,7 +8,7 @@ import Sparkle
 /// Keeping Turnscope current via Sparkle 2. Sparkle checks `https://turnscope.app/appcast.xml`, verifies each
 /// release's EdDSA and Developer ID signatures, and handles atomic replacement and relaunch. Only a Developer ID
 /// signed copy running outside its disk image (and not in an isolated `TURNSCOPE_HOME` run) starts Sparkle.
-@MainActor @Observable final class Updates {
+@MainActor @Observable final class Updates: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
   nonisolated enum Phase: Equatable, Sendable {
     case current
     case available(String)
@@ -35,7 +35,8 @@ import Sparkle
   @ObservationIgnored var panelIsOpen: () -> Bool = { false }
   @ObservationIgnored private let engine: Engine
   @ObservationIgnored private var controller: SPUStandardUpdaterController?
-  @ObservationIgnored private var delegate: SparkleDelegate?
+  /// Another appcast than the released one, in a DEBUG build.
+  @ObservationIgnored private var feedURL: String?
   @ObservationIgnored private var pendingInstall: (() -> Void)?
   @ObservationIgnored private var lastProbe: Date = .distantPast
 
@@ -46,29 +47,17 @@ import Sparkle
 
   func start() async {
     #if DEBUG
-    if let fake = ProcessInfo.processInfo.environment["TURNSCOPE_UPDATE"] {
-      pretend(fake)
-      return
+    let environment = ProcessInfo.processInfo.environment
+    if let fake = environment["TURNSCOPE_UPDATE"] { return pretend(fake) }
+    feedURL = environment["TURNSCOPE_FEED_URL"]
+    #endif
+    if feedURL == nil {
+      guard !Env.isIsolated, !onDiskImage, await Self.isDeveloperSigned() else { return }
     }
-    #endif
-    #if DEBUG
-    let customFeed = ProcessInfo.processInfo.environment["TURNSCOPE_FEED_URL"]
-    let eligible = customFeed != nil || (!Env.isIsolated && Env.fixedNow == nil && !onDiskImage
-      && Self.hasFeedConfiguration())
-    guard eligible else { return }
-    if customFeed == nil, !(await Self.isDeveloperSigned()) { return }
-    #else
-    let customFeed: String? = nil
-    guard !Env.isIsolated, !onDiskImage, Self.hasFeedConfiguration(), await Self.isDeveloperSigned() else { return }
-    #endif
-
-    let delegate = SparkleDelegate(updates: self, feedURL: customFeed)
-    let controller = SPUStandardUpdaterController(
-      startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: delegate)
-    controller.updater.automaticallyChecksForUpdates = true
-    controller.updater.automaticallyDownloadsUpdates = engine.settings.updateAutomatically
-    self.delegate = delegate
+    let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
     self.controller = controller
+    controller.updater.automaticallyChecksForUpdates = true
+    settingsChanged()
     canUpdate = true
     controller.startUpdater()
   }
@@ -97,9 +86,7 @@ import Sparkle
 
   /// Syncs the "Update automatically" switch to Sparkle.
   func settingsChanged() {
-    guard let updater = controller?.updater else { return }
-    updater.automaticallyChecksForUpdates = true
-    updater.automaticallyDownloadsUpdates = engine.settings.updateAutomatically
+    controller?.updater.automaticallyDownloadsUpdates = engine.settings.updateAutomatically
   }
 
   /// Installs an update Sparkle already downloaded in the background once the panel is no longer on screen.
@@ -109,38 +96,59 @@ import Sparkle
     install()
   }
 
-  // MARK: Sparkle callbacks
-
-  fileprivate func didFindUpdate(version: String) {
+  /// Shows an update as available, or none, unless one is already waiting to restart into.
+  private func found(_ version: String?) {
     if case .ready = phase { return }
-    phase = .available(version)
+    phase = version.map(Phase.available) ?? .current
   }
 
-  fileprivate func didNotFindUpdate() {
-    if case .ready = phase { return }
+  private func forgetUpdate() {
+    pendingInstall = nil
     phase = .current
   }
 
-  fileprivate func willInstallOnQuit(version: String, install: @escaping () -> Void) -> Bool {
-    pendingInstall = install
-    phase = .ready(version)
-    if !panelIsOpen() {
-      // Return true to Sparkle before invoking the immediate installation block.
-      Task { @MainActor [weak self] in self?.installIfClosed() }
-    }
+  // MARK: SPUUpdaterDelegate
+
+  func feedURLString(for updater: SPUUpdater) -> String? { feedURL }
+
+  func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { found(item.displayVersionString) }
+
+  func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) { found(nil) }
+
+  func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+               state: SPUUserUpdateState) {
+    if choice == .skip { forgetUpdate() }
+  }
+
+  func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+               immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
+    pendingInstall = immediateInstallHandler
+    phase = .ready(item.displayVersionString)
+    // Installed only after this has returned true to Sparkle.
+    Task { installIfClosed() }
     return true
   }
 
-  fileprivate func didFinishUpdateCycle(error: (any Error)?) {
-    guard error != nil, case .ready = phase else { return }
-    pendingInstall = nil
-    phase = .current
+  func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+    if error != nil, case .ready = phase { forgetUpdate() }
   }
 
-  fileprivate func didSkipUpdate() {
-    pendingInstall = nil
-    phase = .current
+  // MARK: SPUStandardUserDriverDelegate
+
+  var supportsGentleScheduledUpdateReminders: Bool { true }
+
+  /// Never an unsolicited window over someone's terminal: Settings shows it instead.
+  func standardUserDriverShouldHandleShowingScheduledUpdate(
+    _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
+  ) -> Bool { false }
+
+  func standardUserDriverWillHandleShowingUpdate(
+    _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
+  ) {
+    if !handleShowingUpdate { found(update.displayVersionString) } else if state.userInitiated { NSApp.activate() }
   }
+
+  func standardUserDriverWillShowModalAlert() { NSApp.activate() }
 
   // MARK: Environment checks
 
@@ -148,13 +156,6 @@ import Sparkle
     var volume = statfs()
     return app.path.contains("/AppTranslocation/")
       || (statfs(app.path, &volume) == 0 && volume.f_flags & UInt32(MNT_RDONLY) != 0)
-  }
-
-  private nonisolated static func hasFeedConfiguration() -> Bool {
-    guard let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String, !feed.isEmpty,
-      let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String, !key.isEmpty
-    else { return false }
-    return true
   }
 
   private nonisolated static let developerID =
@@ -181,65 +182,4 @@ import Sparkle
     }
   }
   #endif
-}
-
-@MainActor private final class SparkleDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
-  private weak var updates: Updates?
-  private let feedURL: String?
-
-  init(updates: Updates, feedURL: String?) {
-    self.updates = updates
-    self.feedURL = feedURL
-  }
-
-  // MARK: SPUUpdaterDelegate
-
-  func feedURLString(for updater: SPUUpdater) -> String? { feedURL }
-
-  func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-    updates?.didFindUpdate(version: item.displayVersionString)
-  }
-
-  func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
-    updates?.didNotFindUpdate()
-  }
-
-  func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
-               state: SPUUserUpdateState) {
-    if choice == .skip { updates?.didSkipUpdate() }
-  }
-
-  func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
-               immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-    updates?.willInstallOnQuit(version: item.displayVersionString, install: immediateInstallHandler) ?? false
-  }
-
-  func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
-    updates?.didFinishUpdateCycle(error: error)
-  }
-
-  // MARK: SPUStandardUserDriverDelegate
-
-  var supportsGentleScheduledUpdateReminders: Bool { true }
-
-  func standardUserDriverShouldHandleShowingScheduledUpdate(
-    _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
-  ) -> Bool {
-    // Never pop an unsolicited modal over someone's terminal; Settings shows it gently instead.
-    false
-  }
-
-  func standardUserDriverWillHandleShowingUpdate(
-    _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
-  ) {
-    if !handleShowingUpdate {
-      updates?.didFindUpdate(version: update.displayVersionString)
-    } else if state.userInitiated {
-      NSApp.activate()
-    }
-  }
-
-  func standardUserDriverWillShowModalAlert() {
-    NSApp.activate()
-  }
 }
