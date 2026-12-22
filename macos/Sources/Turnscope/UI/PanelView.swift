@@ -241,34 +241,19 @@ private struct EdgeFade: View {
 private struct PageFrame: Layout {
   let maxHeight: CGFloat
 
-  struct Cache {
-    var header: CGFloat = 0
-    var footer: CGFloat = 0
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let natural = ProposedViewSize(width: Theme.width, height: nil)
+    let height = subviews.reduce(0) { $0 + $1.sizeThatFits(natural).height }
+    return CGSize(width: Theme.width, height: min(height, maxHeight))
   }
 
-  func makeCache(subviews: Subviews) -> Cache { Cache() }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-    let width = proposal.width ?? Theme.width
-    let unconstrained = ProposedViewSize(width: width, height: nil)
-    guard subviews.count == 3 else {
-      let total = subviews.reduce(0) { $0 + $1.sizeThatFits(unconstrained).height }
-      return CGSize(width: width, height: min(total, maxHeight))
-    }
-    cache.header = subviews[0].sizeThatFits(unconstrained).height
-    let content = subviews[1].sizeThatFits(unconstrained).height
-    cache.footer = subviews[2].sizeThatFits(unconstrained).height
-    return CGSize(width: width, height: min(cache.header + content + cache.footer, maxHeight))
-  }
-
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-    guard subviews.count == 3 else { return }
-    let width = bounds.width
-    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: width, height: cache.header))
-    subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + cache.header),
-                      proposal: ProposedViewSize(width: width, height: max(bounds.height - cache.header - cache.footer, 0)))
-    subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - cache.footer),
-                      proposal: ProposedViewSize(width: width, height: cache.footer))
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let natural = ProposedViewSize(width: Theme.width, height: nil)
+    let header = subviews[0].sizeThatFits(natural).height, footer = subviews[2].sizeThatFits(natural).height
+    subviews[0].place(at: bounds.origin, proposal: natural)
+    subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + header),
+                      proposal: ProposedViewSize(width: Theme.width, height: max(bounds.height - header - footer, 0)))
+    subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - footer), proposal: natural)
   }
 }
 
