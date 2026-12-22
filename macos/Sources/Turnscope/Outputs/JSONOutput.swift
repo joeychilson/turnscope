@@ -61,133 +61,111 @@ nonisolated enum JSONOutput {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys]
     encoder.dateEncodingStrategy = .iso8601
-    return try encoder.encode(Document(snapshot: snapshot, appRunning: appRunning))
+    return try encoder.encode(object([
+      "schema": schema,
+      "at": snapshot.at,
+      "app_running": appRunning,
+      "newest_reading_at": snapshot.newestReadingAt,
+      "hidden_accounts": snapshot.hiddenCount,
+      "accounts": snapshot.shownRows.map(account),
+    ]))
   }
 
-  private struct Document: Encodable {
-    let snapshot: Snapshot
-    let appRunning: Bool
-
-    enum Keys: String, CodingKey {
-      case schema, at, appRunning = "app_running", newestReadingAt = "newest_reading_at"
-      case hiddenAccounts = "hidden_accounts", accounts
+  private static func account(_ row: Row) -> [String: Field] {
+    var signedIn: [Agent] = [], saved: [Agent] = [], notRunning: [Agent] = []
+    switch row.presence {
+    case .agents(let agents): signedIn = agents
+    case .saved(let agents): saved = agents
+    case .notRunning(let agent): notRunning = [agent]
+    case .nowhere: break
     }
-
-    func encode(to encoder: any Encoder) throws {
-      var c = encoder.container(keyedBy: Keys.self)
-      try c.encode(JSONOutput.schema, forKey: .schema)
-      try c.encode(snapshot.at, forKey: .at)
-      try c.encode(appRunning, forKey: .appRunning)
-      try c.encode(snapshot.newestReadingAt, forKey: .newestReadingAt)
-      try c.encode(snapshot.hiddenCount, forKey: .hiddenAccounts)
-      try c.encode(snapshot.shownRows.map(AccountEntry.init), forKey: .accounts)
-    }
+    return object([
+      "id": row.id,
+      "provider": row.provider,
+      "title": row.title,
+      "nickname": row.nickname,
+      "who": row.who,
+      "plan": row.plan,
+      "email": row.email,
+      "team": row.team,
+      "key_hint": row.keyHint,
+      "section": row.section.rawValue,
+      "urgency": urgency(row.urgency),
+      "status": row.status.map(status),
+      "status_text": row.status.map(Wording.statusText),
+      "in_use": row.inUse,
+      "sessions": row.sessions,
+      "signed_in": signedIn,
+      "saved_in": saved,
+      "not_running": notRunning,
+      "reading_at": row.readingAt,
+      "stale": row.stale,
+      "back_at": row.backAt,
+      "paused_until": row.pausedUntil,
+      "headline": row.headlineLimit?.limit.id,
+      "limits": row.limits.map(limit),
+    ])
   }
 
-  private struct AccountEntry: Encodable {
-    let row: Row
-
-    enum Keys: String, CodingKey {
-      case id, provider, title, nickname, who, plan, email, team, keyHint = "key_hint", section, urgency, status
-      case statusText = "status_text", inUse = "in_use", sessions, signedIn = "signed_in", savedIn = "saved_in"
-      case notRunning = "not_running", readingAt = "reading_at", stale, backAt = "back_at"
-      case pausedUntil = "paused_until", headline, limits
-    }
-
-    func encode(to encoder: any Encoder) throws {
-      var c = encoder.container(keyedBy: Keys.self)
-      try c.encode(row.id, forKey: .id)
-      try c.encode(row.provider.rawValue, forKey: .provider)
-      try c.encode(row.title, forKey: .title)
-      try c.encode(row.nickname, forKey: .nickname)
-      try c.encode(row.who, forKey: .who)
-      try c.encode(row.plan, forKey: .plan)
-      try c.encode(row.email, forKey: .email)
-      try c.encode(row.team, forKey: .team)
-      try c.encode(row.keyHint, forKey: .keyHint)
-      try c.encode(row.section.rawValue, forKey: .section)
-      try c.encode(urgency(row.urgency), forKey: .urgency)
-      try c.encode(row.status.map(status), forKey: .status)
-      try c.encode(row.status.map(Wording.statusText), forKey: .statusText)
-      try c.encode(row.inUse, forKey: .inUse)
-      try c.encode(row.sessions, forKey: .sessions)
-      var signedIn: [Agent] = [], saved: [Agent] = [], notRunning: [Agent] = []
-      switch row.presence {
-      case .agents(let agents): signedIn = agents
-      case .saved(let agents): saved = agents
-      case .notRunning(let agent): notRunning = [agent]
-      case .nowhere: break
+  private static func limit(_ row: LimitRow) -> [String: Field] {
+    let limit = row.limit
+    let (unit, currency): (String, String?) =
+      switch limit.unit {
+      case .percent: ("percent", nil)
+      case .money(let currency): ("money", currency)
+      case .credits: ("credits", nil)
       }
-      try c.encode(signedIn.map(\.rawValue), forKey: .signedIn)
-      try c.encode(saved.map(\.rawValue), forKey: .savedIn)
-      try c.encode(notRunning.map(\.rawValue), forKey: .notRunning)
-      try c.encode(row.readingAt, forKey: .readingAt)
-      try c.encode(row.stale, forKey: .stale)
-      try c.encode(row.backAt, forKey: .backAt)
-      try c.encode(row.pausedUntil, forKey: .pausedUntil)
-      try c.encode(row.headlineLimit?.limit.id, forKey: .headline)
-      try c.encode(row.limits.map(LimitEntry.init), forKey: .limits)
-    }
+    return object([
+      "id": limit.id,
+      "name": limit.name,
+      "unit": unit,
+      "currency": currency,
+      "left": rounded(limit.left),
+      "total": limit.total.map(rounded),
+      "percent_left": rounded(row.share * 100),
+      "resets_at": limit.resetsAt,
+      "window_seconds": limit.window,
+      "rolling": limit.rolling,
+      "time_left_percent": row.timeShare.map { rounded($0 * 100) },
+      "pace": row.pace.flatMap { $0.isFinite ? rounded($0) : nil },
+      "runs_out_at": row.forecast?.at,
+      "runs_out_rough": row.forecast?.rough ?? false,
+      "stops_account": limit.stops,
+      "add_on": limit.addOn,
+      "pool": limit.pool,
+      "urgency": urgency(row.urgency),
+    ])
+  }
 
-    private func status(_ status: Status) -> String {
-      switch status {
-      case .checking: "checking"
-      case .waitingForNetwork: "waiting-for-network"
-      case .loadsNextTime: "loads-next-time"
-      case .noReading: "no-reading"
-      case .signInAgain: "sign-in-again"
-      case .keyRefused: "key-refused"
-      }
+  private static func status(_ status: Status) -> String {
+    switch status {
+    case .checking: "checking"
+    case .waitingForNetwork: "waiting-for-network"
+    case .loadsNextTime: "loads-next-time"
+    case .noReading: "no-reading"
+    case .signInAgain: "sign-in-again"
+    case .keyRefused: "key-refused"
     }
   }
 
-  private struct LimitEntry: Encodable {
-    let row: LimitRow
-
-    enum Keys: String, CodingKey {
-      case id, name, unit, currency, left, total, percentLeft = "percent_left", resetsAt = "resets_at"
-      case windowSeconds = "window_seconds", rolling, timeLeftPercent = "time_left_percent", pace
-      case runsOutAt = "runs_out_at", runsOutRough = "runs_out_rough", stopsAccount = "stops_account"
-      case addOn = "add_on", pool, urgency
+  private static func urgency(_ urgency: Urgency) -> String {
+    switch urgency {
+    case .ok: "ok"
+    case .low: "low"
+    case .out: "out"
     }
+  }
 
+  private static func rounded(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+
+  private static func object(_ fields: [String: any Encodable]) -> [String: Field] { fields.mapValues(Field.init) }
+
+  /// Any value, `nil` written as `null`.
+  private struct Field: Encodable {
+    let value: any Encodable
     func encode(to encoder: any Encoder) throws {
-      var c = encoder.container(keyedBy: Keys.self)
-      let limit = row.limit
-      try c.encode(limit.id, forKey: .id)
-      try c.encode(limit.name, forKey: .name)
-      let (unit, currency): (String, String?) =
-        switch limit.unit {
-        case .percent: ("percent", nil)
-        case .money(let currency): ("money", currency)
-        case .credits: ("credits", nil)
-        }
-      try c.encode(unit, forKey: .unit)
-      try c.encode(currency, forKey: .currency)
-      try c.encode(rounded(limit.left), forKey: .left)
-      try c.encode(limit.total.map(rounded), forKey: .total)
-      try c.encode(rounded(row.share * 100), forKey: .percentLeft)
-      try c.encode(limit.resetsAt, forKey: .resetsAt)
-      try c.encode(limit.window, forKey: .windowSeconds)
-      try c.encode(limit.rolling, forKey: .rolling)
-      try c.encode(row.timeShare.map { rounded($0 * 100) }, forKey: .timeLeftPercent)
-      try c.encode(row.pace.flatMap { $0.isFinite ? rounded($0) : nil }, forKey: .pace)
-      try c.encode(row.forecast?.at, forKey: .runsOutAt)
-      try c.encode(row.forecast?.rough ?? false, forKey: .runsOutRough)
-      try c.encode(limit.stops, forKey: .stopsAccount)
-      try c.encode(limit.addOn, forKey: .addOn)
-      try c.encode(limit.pool, forKey: .pool)
-      try c.encode(urgency(row.urgency), forKey: .urgency)
+      var container = encoder.singleValueContainer()
+      try container.encode(value)
     }
   }
 }
-
-private nonisolated func urgency(_ urgency: Urgency) -> String {
-  switch urgency {
-  case .ok: "ok"
-  case .low: "low"
-  case .out: "out"
-  }
-}
-
-private nonisolated func rounded(_ value: Double) -> Double { (value * 100).rounded() / 100 }
