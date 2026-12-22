@@ -45,12 +45,25 @@ nonisolated struct JSONConfig {
     if bytes[start...].allSatisfy(isSpace) {
       data = [:]
     } else {
-      guard let any = try? JSONSerialization.jsonObject(with: Data(bytes[start...]), options: .json5Allowed) else {
-        throw Refusal.unreadable(file)
-      }
+      guard let any = Self.read(bytes[start...]) else { throw Refusal.unreadable(file) }
       guard let object = any as? JSONObject else { throw Refusal.unsafe(file) }
       data = object
     }
+  }
+
+  /// Foundation refuses two escapes JavaScript writes: NUL, and half an emoji from text cut in the middle of one. It
+  /// then reads a copy with those swapped out; the edit is still made to the file's own bytes.
+  private static func read(_ bytes: ArraySlice<UInt8>) -> Any? {
+    func json(_ bytes: some Sequence<UInt8>) -> Any? {
+      try? JSONSerialization.jsonObject(with: Data(bytes), options: .json5Allowed)
+    }
+    if let any = json(bytes) { return any }
+    var copy = Array(bytes)
+    for i in copy.indices.dropLast(5) where copy[i] == UInt8(ascii: "\\") && copy[i + 1] == UInt8(ascii: "u") {
+      guard let code = UInt16(String(decoding: copy[i + 2..<i + 6], as: UTF8.self), radix: 16) else { continue }
+      if code == 0 || (0xD800...0xDFFF).contains(code) { copy.replaceSubrange(i + 2..<i + 6, with: "fffd".utf8) }
+    }
+    return json(copy)
   }
 
   func value(at path: [String]) -> Any? {
@@ -100,8 +113,9 @@ nonisolated struct JSONConfig {
     }
     let inner = pretty ? indent(at: last.key.lowerBound) : nil
     let text = (inner.map { nl + $0 } ?? style.space) + style.member(keys, entry, inner)
-    if last.comma != nil { return [Edit(spaceStart, text + ",")] }
-    return [Edit(last.value.upperBound, ","), Edit(spaceStart, text)]
+    // On one line it goes before any comment there, which could be a `//`.
+    if let comma = last.comma { return [Edit(pretty ? spaceStart : comma + 1, text + ",")] }
+    return [Edit(last.value.upperBound, ","), Edit(pretty ? spaceStart : last.value.upperBound, text)]
   }
 
   // MARK: Taking it out
@@ -131,20 +145,24 @@ nonisolated struct JSONConfig {
     var from = bytes[space].firstIndex { $0 == 0x0A } ?? spaceStart
     if from > spaceStart, bytes[from] == 0x0A, bytes[from - 1] == 0x0D { from -= 1 }
     let expected = Self.setting(nil, at: path[..<levels.count], in: data)
-    let cut = Edit(from..<member.value.upperBound, "")
-    if let comma = member.comma { return try proven([cut, Edit(comma..<comma + 1, "")], expected) }
-    if index > 0 {
+    /// Without the member from `from`, and without its comma, or else the one before it.
+    func without(from: Int) throws -> [UInt8] {
+      let cut = Edit(from..<member.value.upperBound, "")
+      if let comma = member.comma { return try proven([cut, Edit(comma..<comma + 1, "")], expected) }
+      guard index > 0 else { return try proven([cut], expected) }
       let comma = object.members[index - 1].comma!
       return try proven([Edit(comma..<comma + 1, ""), cut], expected)
     }
     // Alone on its own line, closing up again gives back `{}` (unless that puts the brace in a `//` comment).
     let tail = String(decoding: bytes[member.value.upperBound..<object.close], as: UTF8.self)
-    if bytes[space].count(where: { $0 == 0x0A }) == 1, tail == lineBreak(of: bytes) + indent(at: object.open),
+    if index == 0, member.comma == nil, bytes[space].count(where: { $0 == 0x0A }) == 1,
+      tail == lineBreak(of: bytes) + indent(at: object.open),
       let closed = try? proven([Edit(from..<object.close, "")], expected)
     {
       return closed
     }
-    return try proven([cut], expected)
+    // Under a `//` comment, the line break stays when something follows on the member's own line.
+    return try (try? without(from: from)) ?? without(from: member.key.lowerBound)
   }
 
   /// Whether the member is all its object holds, with no comment a person may have written beside it.
@@ -338,7 +356,8 @@ nonisolated struct JSONConfig {
 }
 
 /// Codex's config.toml, with Turnscope's `[mcp_servers.turnscope]` table added at the end and taken out again as whole
-/// lines. Read line by line, which is enough to find the table and any other definition of the same server.
+/// lines. Read a statement at a time (a header, or a pair and every line its value runs over), which is enough to find
+/// the table and any other definition of the same server.
 nonisolated struct TOMLConfig {
   private static let header = "[mcp_servers.turnscope]"
 
@@ -358,43 +377,77 @@ nonisolated struct TOMLConfig {
   init(_ bytes: [UInt8]) throws {
     self.bytes = bytes
     var section = "", inTable = false
-    var openString: String?
+    var open = Open(), start = 0
     for line in bytes.split(separator: 0x0A, omittingEmptySubsequences: false) {
-      let text = String(decoding: line.last == 0x0D ? line.dropLast() : line, as: UTF8.self)
-      if let quote = openString {
-        if text.contains(quote) { openString = nil }
-        continue
-      }
-      openString = ["\"\"\"", "'''"].first { text.components(separatedBy: $0).count.isMultiple(of: 2) }
+      if !open.isOpen { start = line.startIndex }
+      open.read(line)
+      if open.isOpen { continue }
+      let end = line.last == 0x0D ? line.endIndex - 1 : line.endIndex
+      let text = String(decoding: bytes[start..<end], as: UTF8.self)
       // Keys may be quoted and spaced any way: compared without either.
       let bare = text.filter { !" \t\"'".contains($0) }.lowercased()
       if bare.isEmpty || bare.hasPrefix("#") { continue }
-      let end = line.startIndex + text.utf8.count
       if bare.hasPrefix("[") {
         inTable = text.hasPrefix(Self.header) && (bare == Self.header || bare.hasPrefix(Self.header + "#"))
         if inTable, table == nil {
-          table = line.startIndex..<end
+          table = start..<end
           continue
         }
         section = bare.drop { $0 == "[" }.prefix { $0 != "]" } + "."
         if section.hasPrefix("mcp_servers.turnscope.") { throw Refusal.mentioned }
         if bare.hasPrefix("[[mcp_servers]]") { takesTables = false }
       } else if inTable {
-        // One pair a line, as Turnscope and Codex write them; anything longer isn't cut into.
-        let pair = /([\w-]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|\[.*\]|\{.*\}|[^\s"'\[{#]+)\s*(?:#.*)?/
-        guard openString == nil, let match = text.trimmingCharacters(in: .whitespaces).wholeMatch(of: pair) else {
-          throw Refusal.unsafe("config.toml")
-        }
-        pairs[String(match.1)] = try? JSONSerialization.jsonObject(
-          with: Data(match.2.utf8), options: [.json5Allowed, .fragmentsAllowed])
         table = table!.lowerBound..<end
+        if let pair = text.wholeMatch(of: /\s*"?([\w-]+)"?\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|\[[^#]*\])\s*(?:#.*)?/) {
+          pairs[String(pair.1)] = try? JSONSerialization.jsonObject(
+            with: Data(pair.2.utf8), options: [.json5Allowed, .fragmentsAllowed])
+        }
       } else {
         let full = section + bare
-        if full.contains(/^mcp_servers(\.turnscope[.=]|=.*[{,]turnscope[.=])/) { throw Refusal.mentioned }
+        if full.contains(/^mcp_servers(\.turnscope[.=]|=[\s\S]*[{,]turnscope[.=])/) { throw Refusal.mentioned }
         if full.hasPrefix("mcp_servers=") { takesTables = false }
       }
     }
-    guard openString == nil else { throw Refusal.unreadable("config.toml") }
+    guard !open.isOpen else { throw Refusal.unreadable("config.toml") }
+  }
+
+  /// What the lines read so far leave open: brackets, or a multi-line string.
+  private struct Open {
+    private var depth = 0
+    private var quotes: [UInt8]?
+    var isOpen: Bool { depth > 0 || quotes != nil }
+
+    mutating func read(_ line: ArraySlice<UInt8>) {
+      var rest = line
+      while let c = rest.first {
+        if let quotes {
+          if c == UInt8(ascii: "\\"), quotes[0] == UInt8(ascii: "\"") {
+            rest = rest.dropFirst(2)
+          } else if rest.starts(with: quotes) {
+            // A multi-line string can end in quotes of its own.
+            rest = quotes.count == 3 ? rest.drop { $0 == c } : rest.dropFirst()
+            self.quotes = nil
+          } else {
+            rest = rest.dropFirst()
+          }
+          continue
+        }
+        switch c {
+        case UInt8(ascii: "#"): return
+        case UInt8(ascii: "\""), UInt8(ascii: "'"):
+          let three = [c, c, c]
+          quotes = rest.starts(with: three) ? three : [c]
+          rest = rest.dropFirst(quotes!.count)
+          continue
+        case UInt8(ascii: "["), UInt8(ascii: "{"): depth += 1
+        case UInt8(ascii: "]"), UInt8(ascii: "}"): depth = max(depth - 1, 0)
+        default: break
+        }
+        rest = rest.dropFirst()
+      }
+      // A string in single quotes ends with its line, even one left unclosed.
+      if quotes?.count == 1 { quotes = nil }
+    }
   }
 
   /// The text with the table at its end, or in place of another copy's.

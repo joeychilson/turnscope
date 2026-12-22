@@ -212,3 +212,21 @@ private let server: JSONConfig.Entry = [("command", "/t"), ("args", ["mcp"])]
   let off = try #require(try config(edited).remove(path, made: made))
   #expect(String(decoding: off, as: UTF8.self) == "{\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"servers\": {\n      \"mine\": 1\n    }\n  }\n}\n")
 }
+
+/// JavaScript writes half an emoji and NUL as escapes Foundation refuses, and a `//` can share the entry's line.
+@Test(arguments: [
+  #"{"history": ["cut \ud83d", "a\u0000b", "\\ud83d"], "mcpServers": {}}"#,
+  "{ \"theme\": \"x\" // c\n}\n", "{ \"theme\": \"x\", // c\n}\n", "{\"mcpServers\": {\"a\": {} // c\n}}",
+])
+func spliceRoundTripsWhatFoundationOrACommentWouldSpoil(_ original: String) throws {
+  let path = ["mcpServers", "turnscope"]
+  let (on, made) = try config(original).put(server, at: path)
+  let text = try JSONConfig(on, file: "x.json")
+  #expect(text.value(at: path) != nil)
+  #expect(try text.remove(path, made: made).map { String(decoding: $0, as: UTF8.self) } == original)
+}
+
+@Test func spliceKeepsTheLineBreakThatEndsAComment() throws {
+  let text = try config("{ \"a\": 1,\n  // mine\n  \"turnscope\": {} }")
+  #expect(try text.remove(["turnscope"], made: 0).map { String(decoding: $0, as: UTF8.self) } == "{ \"a\": 1\n  // mine\n   }")
+}

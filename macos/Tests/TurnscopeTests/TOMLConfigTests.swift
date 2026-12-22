@@ -94,8 +94,22 @@ func tomlRefusesAnMCPServersItCantExtend(_ original: String) throws {
   #expect(throws: Refusal.unsafe("config.toml")) { try config(original).put(command: command) }
 }
 
-/// What the line reader can't be sure of is left alone.
-@Test(arguments: ["x = \"\"\"never closed", "[mcp_servers.turnscope]\ncommand = \"x\"\nargs = [\n  \"mcp\",\n]\n"])
+/// Quotes that open nothing, and a table Codex or a person has since added to or laid out again.
+@Test(arguments: [
+  ("# prompts use \"\"\" quotes\n", ""), ("x = \"\"\"\nsay \\\"\"\"hi\\\"\"\"\n[mcp_servers.turnscope]\n\"\"\"\"\n", ""),
+  ("x = '''Python's \"\"\"\n''' # it's\n", ""), ("x = [\n  [1, 2], # ]\n  [\"]\"],\n]\n", ""),
+  ("a = 1\n", "\"enabled\" = true\nenv.LANG = \"C\"\ntools = [\n  [\"limits\"],\n]\n"),
+])
+func tomlTakesOutATableWhateverIsAroundIt(_ before: String, _ added: String) throws {
+  let on = String(decoding: try config(before).put(command: command), as: UTF8.self) + added
+  for text in [on, on.replacingOccurrences(of: "[\"mcp\"]", with: "[\n  \"mcp\",\n]")] {
+    #expect(try config(text).entry?.command == command && config(text).entry?.args == ["mcp"])
+    #expect(try config(text).remove() == Array(before.utf8))
+  }
+}
+
+/// What it can't be sure of is left alone.
+@Test(arguments: ["x = \"\"\"never closed", "x = [\n  1,\n"])
 func tomlLeavesWhatItCantReadAlone(_ original: String) {
   #expect(throws: Refusal.self) { try config(original) }
 }
