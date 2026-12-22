@@ -6,174 +6,110 @@ nonisolated struct Scan: Sendable {
   var installed: [Agent]
 }
 
-/// Reads agents' login storage read-only and finds their sessions. Cheap enough to run every 30 s forever: a file, the
-/// OpenCode database or the keychain is re-read only when its stamp changed (a keychain secret only when its item
-/// changed), and a process's path and argv only when its pid is new. Isolated (`TURNSCOPE_HOME`), it reads the
-/// stand-in home's files only: no keychain, no processes, so no sessions and no Antigravity.
+/// Reads agents' login storage read-only and finds their sessions, every 30 s. Their files are small enough to read each
+/// time; a keychain secret (which starts `security`) and OpenCode's database are read again only when they changed.
+/// Isolated (`TURNSCOPE_HOME`), it reads the stand-in home's files only: no keychain, no processes, so no sessions and
+/// no Antigravity.
 actor LoginScanner {
   private let isolated = Env.isIsolated
-  private var processes = ProcessTable()
-  private var files: [String: (stamp: FileStamp?, logins: [Login])] = [:]
-  private var sessionFolders: [String: (stamp: FileStamp?, pids: [Int32])] = [:]
-  private var homeStamp: FileStamp?
-  private var claudeFolders: [URL] = []
-  private var keychainStamp: FileStamp?
-  private var keychainItems: [String: Keychain.Item] = [:]
-  private var keychainItemsDirty = true
-  private var keychainLogins: [String: (item: Keychain.Item, login: Login?, readFailed: Bool)] = [:]
-  private var openCodeDB: (stamps: [FileStamp?], hasTable: Bool, logins: [Login])?
-  private var daemonFolderStamp: FileStamp?
-  private var daemons: [String: (stamp: FileStamp?, daemon: (pid: Int32, port: Int, token: String)?)] = [:]
+  private var processes: [Int32: ProcessKind] = [:]
+  private var keychain: (stamp: FileStamp?, logins: [String: (item: Keychain.Item, login: Login?, failed: Bool)])?
+  /// `logins` is nil for a database without OpenCode 2's `credential` table.
+  private var openCode: (stamps: [FileStamp?], logins: [Login]?)?
 
   func scan(retryKeychain: Bool = false) async -> Scan {
     let now = Env.now()
-    if !isolated { processes.refresh() }
-    var logins = await claudeLogins(now: now, retryKeychain: retryKeychain)
-    logins += codexLogins(now: now)
-    logins += openCodeLogins(now: now)
-    logins += piLogins(now: now)
-    logins += antigravityLogins()
-    return Scan(logins: logins, installed: installedAgents())
+    if !isolated {
+      processes = Processes.agents()
+      await readKeychain(retry: retryKeychain, now: now)
+    }
+    let logins = claudeLogins(now: now) + codexLogins(now: now) + openCodeLogins(now: now) + piLogins(now: now)
+    return Scan(logins: logins + antigravityLogins(), installed: installedAgents())
   }
 
   // MARK: Agents
 
-  private func claudeLogins(now: Date, retryKeychain: Bool) async -> [Login] {
-    let homeNow = FileStamp(Env.home)
-    if homeNow != homeStamp {
-      homeStamp = homeNow
-      let names = (try? FileManager.default.contentsOfDirectory(atPath: Env.home.path)) ?? []
-      claudeFolders = names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") }.sorted()
-        .map { Env.path($0) }.filter { FileStamp.exists($0.appending(path: ".")) }
+  /// Lists Claude Code's items when the keychain changed, and reads the secrets of those that did. One that can't be
+  /// read (a locked keychain) keeps its last login and is tried again on `retry` or the next change.
+  private func readKeychain(retry: Bool, now: Date) async {
+    let stamp = FileStamp(Keychain.file)
+    guard retry || keychain.map({ $0.stamp != stamp }) ?? true, let items = Keychain.claudeItems() else { return }
+    var logins = keychain?.logins ?? [:]
+    logins = logins.filter { items[$0.key] != nil }
+    for (service, item) in items where logins[service]?.item != item || logins[service]?.failed == true {
+      let data = await Keychain.read(service: service, account: item.account)
+      let login = data.map { AgentFiles.claude($0, source: "claude-code:\(service)", now: now) } ?? logins[service]?.login
+      logins[service] = (item, login, data == nil)
     }
-    let folders = Dictionary(claudeFolders.map { (Keychain.service(for: $0), $0) }, uniquingKeysWith: { a, _ in a })
+    keychain = (stamp, logins)
+  }
 
-    var logins: [Login] = []
-    if !isolated {
-      let stamp = FileStamp(Keychain.file)
-      let shouldRetry = retryKeychain || stamp != keychainStamp
-      if shouldRetry || keychainItemsDirty {
-        keychainStamp = stamp
-        if let items = Keychain.claudeItems() {
-          keychainItems = items
-          keychainItemsDirty = false
-          keychainLogins = keychainLogins.filter { items[$0.key] != nil }
-        } else {
-          keychainItemsDirty = true
-        }
-      }
-      for (service, item) in keychainItems.sorted(by: { $0.key < $1.key }) {
-        let entry = keychainLogins[service]
-        if entry == nil || entry?.item != item || (entry?.readFailed == true && shouldRetry) {
-          if let data = await Keychain.read(service: service, account: item.account) {
-            keychainLogins[service] = (item, AgentFiles.claude(data, source: "claude-code:\(service)", now: now), false)
-          } else {
-            // Keep any previously valid login on transient failure (e.g. locked keychain) and retry on unlock/change.
-            keychainLogins[service] = (item, entry?.login, true)
-          }
-        }
-        if let login = keychainLogins[service]?.login { logins.append(login) }
-      }
+  private func claudeLogins(now: Date) -> [Login] {
+    var logins = Dictionary(uniqueKeysWithValues: (keychain?.logins ?? [:]).compactMap { service, entry in
+      entry.login.map { (service, $0) }
+    })
+    for folder in AgentFiles.claudeFolders() {
+      let service = Keychain.service(for: folder)
+      // Where the keychain isn't used, the same JSON sits in the config folder.
+      logins[service] = logins[service] ?? read(folder.appending(path: ".credentials.json"))
+        .flatMap { AgentFiles.claude($0, source: "claude-code:\(service)", now: now) }
+      logins[service]?.sessions = claudeSessions(in: folder)
     }
-    // Where the keychain isn't used, the same JSON sits in the config folder.
-    for (service, folder) in folders.sorted(by: { $0.key < $1.key })
-    where !logins.contains(where: { $0.source == "claude-code:\(service)" }) {
-      let file = folder.appending(path: ".credentials.json")
-      logins += cached(file) {
-        read(file).flatMap { AgentFiles.claude($0, source: "claude-code:\(service)", now: now) }.map { [$0] } ?? []
-      }
-    }
-    for index in logins.indices {
-      let service = String(logins[index].source.dropFirst("claude-code:".count))
-      if let folder = folders[service] { logins[index].sessions = claudeSessions(in: folder) }
-    }
-    return logins
+    return logins.sorted { $0.key < $1.key }.map(\.value)
   }
 
   private func codexLogins(now: Date) -> [Login] {
-    let file = Env.path(".codex/auth.json")
-    return cached(file) { read(file).flatMap { AgentFiles.codex($0, now: now) }.map { [$0] } ?? [] }
-      .map { with($0, sessions: processes.sessions(of: .codex)) }
+    let login = read(Env.path(".codex/auth.json")).flatMap { AgentFiles.codex($0, now: now) }
+    return with(login.map { [$0] } ?? [], sessionsOf: .codex)
   }
 
   private func openCodeLogins(now: Date) -> [Login] {
-    let folder = Env.path(".local/share/opencode")
-    let database = folder.appending(path: "opencode.db")
-    let authFile = folder.appending(path: "auth.json")
-    func fallback() -> [Login] {
-      cached(authFile) { read(authFile).map { AgentFiles.authJSON($0, agent: .opencode, now: now) } ?? [] }
-    }
-    let logins: [Login]
-    if FileStamp.exists(database) {
-      let stamps = [database, URL(fileURLWithPath: database.path + "-wal"), URL(fileURLWithPath: database.path + "-shm")]
-        .map(FileStamp.init)
-      if let hit = openCodeDB, hit.stamps == stamps {
-        logins = hit.hasTable ? hit.logins : fallback()
-      } else {
-        switch OpenCodeDatabase.credentials(database) {
-        case .rows(let rows):
-          let parsed: [Login] = rows.compactMap { row in
-            JSON.object(row.value).flatMap {
-              var login = AgentFiles.credential(row.integration, $0, source: "opencode:\(row.id)", agent: .opencode, now: now)
-              login?.active = row.active
-              return login
-            }
+    let folder = Env.path(".local/share/opencode"), database = folder.appending(path: "opencode.db")
+    let stamps = ["", "-wal", "-shm"].map { FileStamp(URL(fileURLWithPath: database.path + $0)) }
+    if stamps[0] == nil {
+      openCode = nil
+    } else if openCode?.stamps != stamps {
+      switch OpenCodeDatabase.credentials(database) {
+      case .rows(let rows):
+        openCode = (stamps, rows.compactMap { row in
+          var login = JSON.object(row.value).flatMap {
+            AgentFiles.credential(row.integration, $0, source: "opencode:\(row.id)", agent: .opencode, now: now)
           }
-          openCodeDB = (stamps, true, parsed)
-          logins = parsed
-        case .noTable:
-          openCodeDB = (stamps, false, [])
-          logins = fallback()
-        case .busy:
-          // Transient SQLite lock: keep previously known logins and do not cache the stamps so the next scan retries.
-          logins = openCodeDB?.hasTable == true ? (openCodeDB?.logins ?? []) : fallback()
-        }
+          login?.active = row.active
+          return login
+        })
+      case .noTable: openCode = (stamps, nil)
+      case .busy: break  // OpenCode is writing: what was there last stays until the next scan.
       }
-    } else {
-      openCodeDB = nil
-      logins = fallback()
     }
-    let sessions = processes.sessions(of: .opencode)
-    return logins.map { $0.active ? with($0, sessions: sessions) : $0 }
+    return with(openCode?.logins ?? authJSON(folder, .opencode, now), sessionsOf: .opencode)
   }
 
   private func piLogins(now: Date) -> [Login] {
-    let file = Env.path(".pi/agent/auth.json")
-    return cached(file) { read(file).map { AgentFiles.authJSON($0, agent: .pi, now: now) } ?? [] }
-      .map { with($0, sessions: processes.sessions(of: .pi)) }
+    with(authJSON(Env.path(".pi/agent"), .pi, now), sessionsOf: .pi)
+  }
+
+  private func authJSON(_ folder: URL, _ agent: Agent, _ now: Date) -> [Login] {
+    read(folder.appending(path: "auth.json")).map { AgentFiles.authJSON($0, agent: agent, now: now) } ?? []
   }
 
   /// Google AI is readable only while Antigravity runs: through the newest daemon file whose pid is a live
   /// `language_server`, or through the `agy` command when only that runs.
   private func antigravityLogins() -> [Login] {
     guard !isolated else { return [] }
-    let sessions = processes.sessions(of: .antigravity)
+    var login = Login(source: "antigravity", agent: .antigravity, provider: .google, sessions: sessions(of: .antigravity))
     let folder = Env.path(".gemini/antigravity/daemon")
-    let folderStamp = FileStamp(folder)
-    if folderStamp != daemonFolderStamp {
-      daemonFolderStamp = folderStamp
-      let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-      let files = Set(names.filter { $0.hasSuffix(".json") }.map { folder.appending(path: $0).path })
-      daemons = files.reduce(into: [:]) { $0[$1] = daemons[$1] ?? (nil, nil) }
+    let files = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+      .filter { $0.hasSuffix(".json") }.map { folder.appending(path: $0) }
+    let running = files.compactMap { file in read(file).flatMap(AgentFiles.antigravityDaemon).map { (file, $0) } }
+      .filter { processes[$0.1.pid] == .languageServer }
+    if let (_, daemon) = running.max(by: { FileStamp($0.0)?.modified ?? 0 < FileStamp($1.0)?.modified ?? 0 }) {
+      login.secret = Secret(daemon.token, issuer: .antigravity(port: daemon.port))
+      return [login]
     }
-    for path in daemons.keys {
-      let stamp = FileStamp(URL(fileURLWithPath: path))
-      if daemons[path]?.stamp != stamp {
-        daemons[path] = (stamp, read(URL(fileURLWithPath: path)).flatMap(AgentFiles.antigravityDaemon))
-      }
-    }
-    let newestFirst = daemons.sorted { ($0.value.stamp?.modified ?? 0) > ($1.value.stamp?.modified ?? 0) }
-    for (_, entry) in newestFirst {
-      guard let daemon = entry.daemon, processes.entries[daemon.pid]?.kind == .languageServer else { continue }
-      let secret = Secret(daemon.token, issuer: .antigravity(port: daemon.port))
-      return [Login(source: "antigravity", agent: .antigravity, provider: .google, secret: secret, sessions: sessions)]
-    }
-    let agyRunning = sessions.contains { processes.entries[$0].map { $0.name == "agy" } ?? false }
-    let command = ["~/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
-      .map { $0.hasPrefix("~/") ? Env.path(String($0.dropFirst(2))) : URL(fileURLWithPath: $0) }
-      .first(where: FileStamp.exists)
-    guard agyRunning, let command else { return [] }
-    return [Login(source: "antigravity", agent: .antigravity, provider: .google, sessions: sessions, agy: command)]
+    login.agy = [Env.path(".local/bin/agy"), URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
+                 URL(fileURLWithPath: "/usr/local/bin/agy")].first(where: FileStamp.exists)
+    return login.agy != nil && login.sessions.contains { Processes.info($0)?.name == "agy" } ? [login] : []
   }
 
   private func installedAgents() -> [Agent] {
@@ -190,37 +126,30 @@ actor LoginScanner {
 
   // MARK: Helpers
 
-  /// Live Claude Code sessions on a config folder: `sessions/<pid>.json` whose pid is a Claude process.
+  /// Live Claude Code sessions on a config folder: `sessions/<pid>.json` whose pid is a Claude process (a pid used
+  /// again since would be something else).
   private func claudeSessions(in folder: URL) -> [Int32] {
     guard !isolated else { return [] }
-    let directory = folder.appending(path: "sessions")
-    let stamp = FileStamp(directory)
-    if sessionFolders[directory.path]?.stamp != stamp {
-      let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-      let pids = names.compactMap { name -> Int32? in
-        guard name.hasSuffix(".json") else { return nil }
-        return Int32(name.dropLast(5))
-      }
-      sessionFolders[directory.path] = (stamp, pids.sorted())
-    }
-    return (sessionFolders[directory.path]?.pids ?? []).filter { processes.isClaude($0) }
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "sessions").path)) ?? []
+    return names.filter { $0.hasSuffix(".json") }.compactMap { Int32($0.dropLast(5)) }
+      .filter { Processes.isClaude(path: Processes.path($0), arguments: Processes.arguments($0)) }.sorted()
   }
 
-  private func cached(_ file: URL, read: () -> [Login]) -> [Login] {
-    let stamp = FileStamp(file)
-    if let hit = files[file.path], hit.stamp == stamp { return hit.logins }
-    let logins = stamp == nil ? [] : read()
-    files[file.path] = (stamp, logins)
-    return logins
+  private func sessions(of agent: Agent) -> [Int32] {
+    processes.filter { $0.value == .session(agent) }.keys.sorted()
+  }
+
+  /// The logins with their agent's sessions; one saved but not in use has none.
+  private func with(_ logins: [Login], sessionsOf agent: Agent) -> [Login] {
+    let sessions = sessions(of: agent)
+    return logins.map {
+      var login = $0
+      if login.active { login.sessions = sessions }
+      return login
+    }
   }
 
   private func read(_ file: URL) -> Data? { try? Data(contentsOf: file) }
-
-  private func with(_ login: Login, sessions: [Int32]) -> Login {
-    var login = login
-    login.sessions = sessions
-    return login
-  }
 }
 
 nonisolated enum ProcessKind: Equatable, Sendable {
@@ -229,40 +158,27 @@ nonisolated enum ProcessKind: Equatable, Sendable {
   case languageServer
 }
 
-nonisolated struct ProcessEntry: Sendable {
-  var name: String
-  var parent: Int32
-  var startSec: UInt64
-  var startUsec: UInt64
-  /// Read only for processes whose name could be an agent's.
-  var path: String?
-  var arguments: [String] = []
-  var kind: ProcessKind?
-
-  mutating func inspect(_ pid: Int32) {
-    path = Processes.path(pid)
-    arguments = Processes.arguments(pid)
-    kind = Processes.classify(name: name, path: path, arguments: arguments)
-  }
-}
-
 /// This Mac's processes, read through libproc and sysctl without spawning anything.
 nonisolated enum Processes {
-  static func allPIDs() -> [Int32] {
-    let needed = proc_listallpids(nil, 0)
-    guard needed > 0 else { return [] }
-    var pids = [Int32](repeating: 0, count: Int(needed) + 32)
+  /// The processes that are agents, by pid. Paths and argv are read only where the name could be an agent's.
+  static func agents() -> [Int32: ProcessKind] {
+    var pids = [Int32](repeating: 0, count: Int(max(proc_listallpids(nil, 0), 0)) + 32)
     let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) }
-    return count > 0 ? Array(pids.prefix(Int(count))) : []
+    return pids.prefix(Int(max(count, 0))).reduce(into: [:]) { agents, pid in
+      if let name = info(pid)?.name, isCandidate(name) { agents[pid] = kind(pid, name: name) }
+    }
   }
 
-  static func info(_ pid: Int32) -> (name: String, parent: Int32, startSec: UInt64, startUsec: UInt64)? {
+  static func kind(_ pid: Int32, name: String) -> ProcessKind? {
+    classify(name: name, path: path(pid), arguments: arguments(pid))
+  }
+
+  static func info(_ pid: Int32) -> (name: String, parent: Int32)? {
     var info = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
     guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
     let name = cString(info.pbi_name)
-    return (name.isEmpty ? cString(info.pbi_comm) : name, Int32(bitPattern: info.pbi_ppid),
-            info.pbi_start_tvsec, info.pbi_start_tvusec)
+    return (name.isEmpty ? cString(info.pbi_comm) : name, Int32(bitPattern: info.pbi_ppid))
   }
 
   static func path(_ pid: Int32) -> String? {
@@ -352,45 +268,5 @@ nonisolated enum Processes {
 
   private static func cString<T>(_ tuple: T) -> String {
     withUnsafeBytes(of: tuple) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-  }
-}
-
-/// The process table between scans: a pid's name, path and argv are read once, when it first appears.
-nonisolated struct ProcessTable {
-  private(set) var entries: [Int32: ProcessEntry] = [:]
-
-  mutating func refresh() {
-    let pids = Processes.allPIDs()
-    var next: [Int32: ProcessEntry] = [:]
-    next.reserveCapacity(pids.count)
-    for pid in pids {
-      guard let info = Processes.info(pid) else { continue }
-      if let known = entries[pid], known.startSec == info.startSec, known.startUsec == info.startUsec,
-        known.name == info.name
-      {
-        next[pid] = known
-      } else {
-        var entry = ProcessEntry(name: info.name, parent: info.parent, startSec: info.startSec,
-                                 startUsec: info.startUsec)
-        if Processes.isCandidate(info.name) { entry.inspect(pid) }
-        next[pid] = entry
-      }
-    }
-    entries = next
-  }
-
-  /// Whether a Claude Code session file's pid is a live Claude process (pid reuse would make it something else).
-  mutating func isClaude(_ pid: Int32) -> Bool {
-    guard var entry = entries[pid] else { return false }
-    if entry.kind == .session(.claudeCode) { return true }
-    if entry.path == nil {
-      entry.inspect(pid)
-      entries[pid] = entry
-    }
-    return Processes.isClaude(path: entry.path, arguments: entry.arguments)
-  }
-
-  func sessions(of agent: Agent) -> [Int32] {
-    entries.filter { $0.value.kind == .session(agent) }.map(\.key).sorted()
   }
 }

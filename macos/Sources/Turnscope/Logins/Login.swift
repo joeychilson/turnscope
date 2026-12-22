@@ -36,6 +36,13 @@ nonisolated struct Login: Sendable {
 
 /// The login formats agents keep, read into `Login`s. Pure: the scanner does the I/O.
 nonisolated enum AgentFiles {
+  /// Claude Code's config folders: `~/.claude` and any `~/.claude-*`.
+  static func claudeFolders() -> [URL] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: Env.home.path)) ?? []
+    return names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") }.sorted().map { Env.path($0) }
+      .filter { FileStamp.exists($0.appending(path: ".")) }
+  }
+
   /// Claude Code's keychain item or `.credentials.json`: `{"claudeAiOauth": {accessToken, expiresAt (ms),
   /// refreshTokenExpiresAt?, accountUuid?, organizationUuid?}}`.
   static func claude(_ data: Data, source: String, now: Date = Env.now()) -> Login? {

@@ -208,9 +208,7 @@ nonisolated enum Caller {
       if let agent = holding.first?.agent {
         return Found(agent: agent, accounts: unique(holding.map(\.accountID)))
       }
-      guard let info = Processes.info(pid),
-        let kind = Processes.classify(name: info.name, path: Processes.path(pid), arguments: Processes.arguments(pid))
-      else { continue }
+      guard let name = Processes.info(pid)?.name, let kind = Processes.kind(pid, name: name) else { continue }
       let agent: Agent = switch kind {
       case .session(let agent): agent
       case .languageServer: .antigravity
@@ -229,11 +227,8 @@ nonisolated enum Caller {
   /// The config folder holding the session: `~/.claude` or a `~/.claude-*` folder with `sessions/<pid>.json`, else the
   /// one this process inherited in `CLAUDE_CONFIG_DIR`, else `~/.claude`.
   static func claudeFolder(of pid: Int32) -> URL {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: Env.home.path)) ?? []
-    let folders = names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") }.sorted().map { Env.path($0) }
-    if let folder = folders.first(where: { FileStamp.exists($0.appending(path: "sessions/\(pid).json")) }) {
-      return folder
-    }
+    let session = AgentFiles.claudeFolders().first { FileStamp.exists($0.appending(path: "sessions/\(pid).json")) }
+    if let session { return session }
     if let configured = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !configured.isEmpty, !Env.isIsolated {
       return URL(fileURLWithPath: (configured as NSString).expandingTildeInPath)
     }
