@@ -177,6 +177,7 @@ import Observation
 
   private func read(_ id: String, _ login: Login) async {
     let checkIdentity = Schedule.checksIdentity(id, in: state, via: login.source, at: Env.now())
+    let confirmed = state.logins[login.source]?.binding.isConfirmed == true
     let result: Result<Fetched, Failure>
     do {
       result = .success(try await Providers.fetch(login, checkIdentity: checkIdentity, now: Env.now()))
@@ -186,11 +187,15 @@ import Observation
     reading.remove(id)
     updateRefreshing()
     guard mode == .command || loop != nil else { return }
-    // A late reply is dropped if the login was renewed, signed out, or moved meanwhile.
-    if let current = state.logins[login.source], current.fingerprint == login.fingerprint, current.accountID == id {
-      let now = Env.now()
-      state.settleClock(at: now)
-      changed(state.apply(result, for: id, via: login.source, at: now, notices: mode == .app))
+    let now = Env.now()
+    state.settleClock(at: now)
+    // The same login can sit in several agents, and leave the one it was read from.
+    if let source = state.logins.first(where: {
+      $0.value.provider == login.provider && $0.value.fingerprint == login.fingerprint && $0.value.accountID == id
+    })?.key {
+      changed(state.apply(result, for: id, via: source, at: now, notices: mode == .app))
+    } else {
+      changed(state.applyLate(result, for: id, confirmed: confirmed, at: now, notices: mode == .app))
     }
     poke()
   }

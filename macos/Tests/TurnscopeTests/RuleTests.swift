@@ -217,6 +217,33 @@ import Testing
     #expect(s.accounts[a]?.history["session"]?.map(\.left) == [90, 80, 70])
   }
 
+  /// A login renewed while it's being read still spent Claude's five minutes, and its numbers are still the account's
+  /// unless the login was someone else's.
+  @Test func aLateReplyCountsForTheAccount() {
+    let id = "claude:o/u", late = now + hour
+    func replied(_ result: Result<Fetched, Failure>, confirmed: Bool = true) -> State {
+      var s = state([(id, .claude, [percent("session", 80, resetIn: 3 * hour, window: 5 * hour)])])
+      s.logins["src:\(id)"]?.fingerprint = "renewed"
+      _ = s.applyLate(result, for: id, confirmed: confirmed, at: late, notices: false)
+      return s
+    }
+    let limits = [percent("session", 70, resetIn: 3 * hour, window: 5 * hour)]
+    for (s, left) in [
+      (replied(.success(Fetched(limits: limits))), 70.0), (replied(.failure(.expired)), 80),
+      (replied(.success(Fetched(limits: limits)), confirmed: false), 80),
+    ] {
+      #expect(s.accounts[id]?.reading?.limits.first?.left == left)
+      #expect(Schedule.next(id, in: s, at: late) == late + Schedule.floor)
+      #expect(s.credentials["claude:renewed"] == nil)
+    }
+    // Offline never reached Claude, and someone else's login wasn't this account: the renewed one is read at once.
+    let other = Fetched(limits: limits, identity: Identity(accountID: "claude:o/other"))
+    for s in [replied(.failure(.offline)), replied(.success(other))] {
+      #expect(s.accounts[id]?.reading?.limits.first?.left == 80)
+      #expect(Schedule.next(id, in: s, at: late)! <= late)
+    }
+  }
+
   /// Credential health is shared by `(provider, fingerprint)`, prefers healthy > expired > refused, and never lets
   /// one stale broken login hide an actively used healthy login.
   @Test func credentialHealthAndPreferredLogin() {

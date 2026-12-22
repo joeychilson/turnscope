@@ -123,32 +123,41 @@ nonisolated extension State {
 
     case .failure(let failure):
       switch failure {
-      case .offline:
-        cred.transport = .offline
-        cred.failures += 1
-      case .paused(let until):
-        cred.transport = .paused
-        accounts[accountID]?.fetch.lastReached = now
-        accounts[accountID]?.fetch.pausedAt = now
-        accounts[accountID]?.fetch.pauseLength = max(until.timeIntervalSince(now), 0)
+      case .offline: cred.transport = .offline
+      case .paused: cred.transport = .paused
       case .refused:
         cred.transport = .failed
         cred.rejection = .refused(cred.refusalCount + 1)
-        cred.failures += 1
-        accounts[accountID]?.fetch.lastReached = now
       case .expired:
         cred.transport = .failed
         cred.rejection = .expired
-        cred.failures += 1
-        accounts[accountID]?.fetch.lastReached = now
-      case .failed:
-        cred.transport = .failed
-        cred.failures += 1
-        accounts[accountID]?.fetch.lastReached = now
+      case .failed: cred.transport = .failed
       }
+      if cred.transport != .paused { cred.failures += 1 }
       credentials[credKey] = cred
+      count(failure, for: accountID, at: now)
     }
     return notices ? keep(events) : []
+  }
+
+  /// Takes in a read whose login was renewed, signed out or moved meanwhile. It says nothing about the login there now,
+  /// but it spent an account's budget, and the numbers are that account's if the provider named it or `confirmed` says
+  /// the login already was.
+  mutating func applyLate(
+    _ result: Result<Fetched, Failure>, for id: String, confirmed: Bool, at now: Date, notices: Bool
+  ) -> [NoticeEvent] {
+    switch result {
+    case .failure(let failure):
+      count(failure, for: id, at: now)
+      return []
+    case .success(let fetched):
+      let named = fetched.identity?.accountID
+      guard var account = accounts[named ?? id] else { return [] }
+      account.fetch = FetchState(lastReached: now)
+      let events = named != nil || confirmed ? record(fetched.limits, in: &account, id: named ?? id, at: now) : []
+      accounts[named ?? id] = account
+      return notices ? keep(events) : []
+    }
   }
 
   /// The state-derived notices due for `snapshot`: an account seen out is usable again ("back"), or an account in
@@ -200,6 +209,15 @@ nonisolated extension State {
   }
 
   // MARK: Steps
+
+  /// Any answer spends the account's budget, whichever login asked.
+  private mutating func count(_ failure: Failure, for id: String, at now: Date) {
+    if failure == .offline { return }
+    accounts[id]?.fetch.lastReached = now
+    guard case .paused(let until) = failure else { return }
+    accounts[id]?.fetch.pausedAt = now
+    accounts[id]?.fetch.pauseLength = max(until.timeIntervalSince(now), 0)
+  }
 
   private func record(_ limits: [Limit], in account: inout Account, id: String, at now: Date) -> [NoticeEvent] {
     var events: [NoticeEvent] = []
