@@ -5,8 +5,6 @@ import SwiftUI
 /// What the panel shows right now: its pages, the open row and folds, and the one highlight the pointer and the keys
 /// share. Every page lists its items in `items(on:)`, in order; keys walk that list, views mark themselves with
 /// `.item(_:)`, and pressing goes through `press(_:byKeys:)`, which acts on what the item means at that moment.
-///
-/// It mirrors the engine only while the panel is open, so snapshot changes never re-render a closed panel.
 @MainActor @Observable final class PanelModel {
   enum Page: Hashable {
     case list, settings, notifications, agents, accounts
@@ -32,11 +30,10 @@ import SwiftUI
   /// What lit the highlight: the pointer shows only the soft fill, the keys add the focus ring.
   enum Light { case pointer, keys }
 
-  // The engine's, copied in while the panel is open.
-  private(set) var snapshot: Snapshot
-  private(set) var lookingForLogins: Bool
-  private(set) var refreshing: Bool
-  private(set) var settings: Settings
+  var snapshot: Snapshot { engine.snapshot }
+  var lookingForLogins: Bool { engine.lookingForLogins }
+  var refreshing: Bool { engine.refreshing }
+  var settings: Settings { engine.settings }
 
   private(set) var pages: [Page] = [.list]
   private(set) var openRow: String?
@@ -51,14 +48,16 @@ import SwiftUI
   /// Bumped at every close, so a page's scroll view starts at the top next time.
   private(set) var generation = 0
 
-  private(set) var openAtLogin = false
+  var openAtLogin: Bool { loginItemWanted ?? loginItemOn }
+  private var loginItemOn = false
+  /// Where the switch was flipped to, while that's being applied.
+  private var loginItemWanted: Bool?
   private(set) var notificationsOffInSystem = false
   private(set) var copied = false
   let limitsTools: LimitsTools
   let commandLink = CommandLinkState()
   let updates: Updates
 
-  // Views read PanelModel's mirrored properties, never Engine directly (which ticks every minute even when closed).
   @ObservationIgnored private let engine: Engine
   @ObservationIgnored let wording = Wording.current
   @ObservationIgnored var close: () -> Void = {}
@@ -66,70 +65,39 @@ import SwiftUI
   @ObservationIgnored private var hovered: [Item] = []
   /// A panel that opens under a resting pointer lights nothing until the pointer moves.
   @ObservationIgnored private var pointerHasMoved = false
-  @ObservationIgnored private var mirroring: Task<Void, Never>?
   @ObservationIgnored private var copiedReset: Task<Void, Never>?
-  /// Open at login's flips, one after another; only the latest one's outcome lands.
-  @ObservationIgnored private var loginItemChange: Task<Void, Never>?
-  @ObservationIgnored private var loginItemFlips = 0
 
   init(engine: Engine, updates: Updates) {
     self.engine = engine
     self.updates = updates
     limitsTools = LimitsTools(engine: engine)
-    snapshot = engine.snapshot
-    lookingForLogins = engine.lookingForLogins
-    refreshing = engine.refreshing
-    settings = engine.settings
   }
 
   var top: Page { pages[pages.count - 1] }
 
   // MARK: Opening and closing
 
-  /// Before the panel goes on screen: the engine's latest, and its changes from now until it closes.
   func willOpen(maxHeight: CGFloat) {
-    if self.maxHeight != maxHeight { self.maxHeight = maxHeight }
-    mirror()
-    mirroring = Task { [weak self, engine] in
-      let changes = Observations { (engine.snapshot, engine.lookingForLogins, engine.refreshing, engine.settings) }
-      for await _ in changes { self?.mirror() }
-    }
+    self.maxHeight = maxHeight
     engine.panelOpened()
   }
 
   /// After the panel left the screen: fresh for next time (the list, nothing open or lit, scrolled to the top).
   func didClose() {
-    mirroring?.cancel()
-    mirroring = nil
     engine.panelClosed()
-    if pages != [.list] { pages = [.list] }
-    if openRow != nil { openRow = nil }
-    if !openFolds.isEmpty { openFolds = [] }
-    if lit != nil { lit = nil }
-    if light != .pointer { light = .pointer }
-    if editing != nil { editing = nil }
+    pages = [.list]
+    openRow = nil
+    openFolds = []
+    lit = nil
+    light = .pointer
+    editing = nil
     hovered = []
     pointerHasMoved = false
     generation += 1
     updates.installIfClosed()
   }
 
-  private func mirror() {
-    if snapshot != engine.snapshot { snapshot = engine.snapshot }
-    if lookingForLogins != engine.lookingForLogins { lookingForLogins = engine.lookingForLogins }
-    if refreshing != engine.refreshing { refreshing = engine.refreshing }
-    if settings != engine.settings { settings = engine.settings }
-  }
-
-  private func updateEngine(_ change: (inout State) -> Void) {
-    engine.update(change)
-    mirror()
-  }
-
-  func setNickname(_ text: String, for id: String) {
-    engine.setNickname(text, for: id)
-    mirror()
-  }
+  func setNickname(_ text: String, for id: String) { engine.setNickname(text, for: id) }
 
   // MARK: What's on each page
 
@@ -223,8 +191,8 @@ import SwiftUI
   private func set(_ item: Item?, _ light: Light) {
     // Keys keep the highlight until the pointer moves: rows they scroll under a resting pointer don't take it back.
     if light == .keys { pointerHasMoved = false }
-    if lit != item { lit = item }
-    if self.light != light { self.light = light }
+    lit = item
+    self.light = light
   }
 
   // MARK: Keys
@@ -338,7 +306,7 @@ import SwiftUI
     case .hide(let id), .show(let id):
       guard let row = snapshot.row(id) else { return }
       if openRow == id { openRow = nil }
-      updateEngine { $0.accounts[id]?.hidden = !row.hidden }
+      engine.update { $0.accounts[id]?.hidden = !row.hidden }
     case .fold(let kind):
       if openFolds.contains(kind) { openFolds.remove(kind) } else { openFolds.insert(kind) }
     case .settings:
@@ -348,13 +316,13 @@ import SwiftUI
     case .back:
       back(byKeys: byKeys)
     case .card(let style):
-      updateEngine { $0.settings.menuBar = style }
+      engine.update { $0.settings.menuBar = style }
     case .topic(let page):
       push(page)
     case .openAtLogin:
       flipOpenAtLogin()
     case .updateAutomatically:
-      updateEngine { $0.settings.updateAutomatically.toggle() }
+      engine.update { $0.settings.updateAutomatically.toggle() }
       updates.settingsChanged()
     case .copyDiagnostics:
       copyDiagnostics()
@@ -363,7 +331,7 @@ import SwiftUI
     case .openNotificationSettings:
       NSWorkspace.shared.open(Notifier.settingsURL)
     case .notify(let kind):
-      updateEngine { $0.settings[keyPath: Settings.notifies(kind)].toggle() }
+      engine.update { $0.settings[keyPath: Settings.notifies(kind)].toggle() }
     case .limitsTool(let agent):
       limitsTools.flip(agent)
     case .commandLink:
@@ -378,7 +346,7 @@ import SwiftUI
   func push(_ page: Page) {
     finishEditing()
     pages.append(page)
-    if lit != nil { lit = nil }
+    lit = nil
     switch page {
     case .settings:
       Task { await limitsTools.refresh(snapshot.installedAgents) }
@@ -397,14 +365,14 @@ import SwiftUI
     finishEditing()
     withAnimation(Theme.motion) {
       let page = pages.removeLast()
-      if byKeys { set(entry(to: page), .keys) } else if lit != nil { lit = nil }
+      if byKeys { set(entry(to: page), .keys) } else { lit = nil }
     }
   }
 
   func openSettings() {
     guard top != .settings else { return }
     withAnimation(Theme.motion) {
-      if pages != [.list] { pages = [.list] }
+      pages = [.list]
       push(.settings)
     }
   }
@@ -420,23 +388,25 @@ import SwiftUI
   // MARK: Settings
 
   private func readSystemSettings() async {
-    let off = await Notifier.offInSystem()
-    if off != notificationsOffInSystem { notificationsOffInSystem = off }
-    let flips = loginItemFlips
-    if let on = await LoginItem.isOn(), flips == loginItemFlips, on != openAtLogin { openAtLogin = on }
+    notificationsOffInSystem = await Notifier.offInSystem()
+    if let on = await LoginItem.isOn() { loginItemOn = on }
   }
 
-  /// Shows the flip at once and applies it off the main actor, after any flip still under way; only the latest
-  /// flip's outcome lands, so a quick on-off never flashes.
+  /// Shows the flip at once and applies it off the main actor; flips made meanwhile only change where it ends up.
   private func flipOpenAtLogin() {
-    openAtLogin.toggle()
-    let on = openAtLogin, previous = loginItemChange
-    loginItemFlips += 1
-    let flip = loginItemFlips
-    loginItemChange = Task {
-      await previous?.value
-      let result = await LoginItem.set(on)
-      if flip == loginItemFlips, result != openAtLogin { withAnimation(Theme.motion) { openAtLogin = result } }
+    let applying = loginItemWanted != nil
+    loginItemWanted = !openAtLogin
+    guard !applying else { return }
+    Task {
+      var on: Bool?, result = false
+      repeat {
+        on = loginItemWanted
+        result = await LoginItem.set(on!)
+      } while loginItemWanted != on
+      withAnimation(Theme.motion) {
+        loginItemOn = result
+        loginItemWanted = nil
+      }
     }
   }
 
