@@ -1,4 +1,4 @@
 # turnscope.app/download/<platform>: where the page's download button (and 0.1.x copies bridging into Sparkle) go.
 # Each line names one exact release (…/releases/download/macos-v0.2.0/Turnscope.dmg), never GitHub's "latest",
 # which every platform shares. Only that platform's `mise run release` writes its line, once GitHub serves the file.
-/download/macos https://github.com/joeychilson/turnscope/releases/download/macos-v0.2.2/Turnscope.dmg 302
+/download/macos https://github.com/joeychilson/turnscope/releases/download/macos-v0.2.3/Turnscope.dmg 302
