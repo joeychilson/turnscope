@@ -4,7 +4,7 @@ import Foundation
 /// Where Turnscope reads and writes. `TURNSCOPE_HOME=<dir>` makes that folder stand in for the home folder and keeps the
 /// keychain and this Mac's processes out of reach, so nothing run that way can touch real logins, configs or state.
 nonisolated enum Env {
-  static let version = "0.2.2"
+  static let version = "0.2.3"
   static let bundleID = "com.joeychilson.turnscope"
 
   static let isolatedHome: String? = ProcessInfo.processInfo.environment["TURNSCOPE_HOME"].flatMap { $0.isEmpty ? nil : $0 }
