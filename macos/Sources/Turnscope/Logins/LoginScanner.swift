@@ -181,22 +181,27 @@ nonisolated enum Processes {
     return (name.isEmpty ? cString(info.pbi_comm) : name, Int32(bitPattern: info.pbi_ppid))
   }
 
+  /// The program's path. An agent that updates itself deletes the program it's running, and libproc then has no path
+  /// for it: the one it was started by stays.
   static func path(_ pid: Int32) -> String? {
     var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
     let length = buffer.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, UInt32($0.count)) }
-    return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : nil
+    return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : started(pid)?.path
   }
 
-  /// The process's argv, from `KERN_PROCARGS2` (argc, the executable path, padding, then argv).
-  static func arguments(_ pid: Int32) -> [String] {
+  static func arguments(_ pid: Int32) -> [String] { started(pid)?.arguments ?? [] }
+
+  /// How the process was started, from `KERN_PROCARGS2` (argc, the executable path, padding, then argv).
+  private static func started(_ pid: Int32) -> (path: String, arguments: [String])? {
     var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
     var size = 0
-    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
     var buffer = [UInt8](repeating: 0, count: size)
-    guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0, size > 4 else { return [] }
+    guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0, size > 4 else { return nil }
     let argc = buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
     var index = 4
-    while index < size, buffer[index] != 0 { index += 1 }  // the executable path
+    while index < size, buffer[index] != 0 { index += 1 }
+    let path = String(decoding: buffer[4..<index], as: UTF8.self)
     while index < size, buffer[index] == 0 { index += 1 }  // its padding
     var arguments: [String] = []
     while arguments.count < argc, index < size {
@@ -205,7 +210,7 @@ nonisolated enum Processes {
       arguments.append(String(decoding: buffer[start..<index], as: UTF8.self))
       index += 1
     }
-    return arguments
+    return (path, arguments)
   }
 
   static func isCandidate(_ name: String) -> Bool {
