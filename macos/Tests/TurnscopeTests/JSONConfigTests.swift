@@ -138,31 +138,32 @@ private func strip(_ doc: NSMutableDictionary, _ path: [String], made: Int) {
   }
 }
 
-private let shapes: [(path: [String], value: JSONValue)] = [
-  (["mcpServers", "turnscope"], .object([("type", .string("stdio")), ("command", .string("/Applications/Turnscope.app/Contents/MacOS/Turnscope")), ("args", .array([.string("mcp")]))])),
-  (["mcp", "servers", "turnscope"], .object([("type", .string("local")), ("command", .array([.string("/Apps/Türn \"scope\".app/Turnscope"), .string("mcp")]))])),
-  (["mcp", "turnscope"], .object([("type", .string("local")), ("command", .array([.string("/x/Turnscope"), .string("mcp")]))])),
+private func config(_ text: String) throws -> JSONConfig { try JSONConfig(Array(text.utf8), file: "x.json") }
+
+private let shapes: [(path: [String], entry: JSONConfig.Entry)] = [
+  (["mcpServers", "turnscope"], [("type", "stdio"), ("command", "/Applications/Turnscope.app/Contents/MacOS/Turnscope"), ("args", ["mcp"])]),
+  (["mcp", "servers", "turnscope"], [("type", "local"), ("command", ["/Apps/Türn \"scope\".app/Turnscope", "mcp"])]),
+  (["mcp", "turnscope"], [("type", "local"), ("command", ["/x/Turnscope", "mcp"])]),
 ]
 
 @Test func spliceRoundTripsRandomDocuments() throws {
   for seed in UInt64(1)...1500 {
-    let (path, value) = shapes[Int(seed) % shapes.count]
+    let (path, entry) = shapes[Int(seed) % shapes.count]
     var gen = DocumentGenerator(seed: seed)
     let original = Array(gen.document(path).utf8)
-    let entry = JSONEntry(path: path, value: value)
-    let text = try #require(try? JSONText(original), "seed \(seed): generated an unreadable document")
+    let text = try #require(try? JSONConfig(original, file: ""), "seed \(seed): generated an unreadable document")
     let before = try #require(data(original), "seed \(seed): Foundation can't read the generated document")
-    let had = entry.find(in: text) != nil
+    let had = text.value(at: path) != nil
 
-    let (on, made) = try #require(try? entry.put(into: text), "seed \(seed): refused to add")
-    let onText = try #require(try? JSONText(on), "seed \(seed): added text doesn't parse")
+    let (on, made) = try #require(try? text.put(entry, at: path), "seed \(seed): refused to add")
+    let onText = try #require(try? JSONConfig(on, file: ""), "seed \(seed): added text doesn't parse")
     let after = try #require(data(on), "seed \(seed): Foundation can't read the result")
-    #expect(entry.find(in: onText) != nil, "seed \(seed)")
+    #expect(onText.value(at: path) != nil, "seed \(seed)")
     strip(after, path, made: made)
     strip(before, path, made: 0)
     #expect(after == before, "seed \(seed): more than the entry changed")
 
-    let off = try #require(try? entry.remove(from: onText, made: made), "seed \(seed): refused to remove")
+    let off = try #require(try? onText.remove(path, made: made), "seed \(seed): refused to remove")
     if had {
       #expect(data(off) == before, "seed \(seed): removing another copy's entry changed more")
     } else {
@@ -171,10 +172,12 @@ private let shapes: [(path: [String], value: JSONValue)] = [
   }
 }
 
-@Test func spliceWritesInTheFilesOwnLayout() throws {
-  let entry = JSONEntry(path: ["mcpServers", "turnscope"], value: .object([("command", .string("/t")), ("args", .array([.string("mcp")]))]))
-  func on(_ s: String) throws -> String { String(decoding: try entry.put(into: JSONText(Array(s.utf8))).bytes, as: UTF8.self) }
+private let server: JSONConfig.Entry = [("command", "/t"), ("args", ["mcp"])]
 
+@Test func spliceWritesInTheFilesOwnLayout() throws {
+  func on(_ s: String) throws -> String {
+    String(decoding: try config(s).put(server, at: ["mcpServers", "turnscope"]).bytes, as: UTF8.self)
+  }
   #expect(try on("{\n  \"mcpServers\": {}\n}\n") == """
     {
       "mcpServers": {
@@ -192,21 +195,20 @@ private let shapes: [(path: [String], value: JSONValue)] = [
 }
 
 @Test func spliceRefusesFilesNotShapedForAnEntry() throws {
-  let entry = JSONEntry(path: ["mcpServers", "turnscope"], value: .string("x"))
-  for doc in ["[]", "{\"mcpServers\": []}", "{\"mcpServers\": null}", "\"text\""] {
-    #expect(throws: JSONEntry.Unsafe.self) { try entry.put(into: JSONText(Array(doc.utf8))) }
+  for doc in ["[]", "{\"mcpServers\": []}", "{\"mcpServers\": null}", "\"text\"", "{mcpServers: {}}"] {
+    #expect(throws: Refusal.self) { try config(doc).put(server, at: ["mcpServers", "turnscope"]) }
   }
   for doc in ["{", "{\"a\": 1,,}", "{\"a\": 01}", "// only a comment", "{\"a\": \"\u{01}\"}", "{} {}", "{/* open"] {
-    #expect(throws: JSONText.Invalid.self) { try JSONText(Array(doc.utf8)) }
+    #expect(throws: Refusal.unreadable("x.json")) { try config(doc) }
   }
 }
 
 @Test func removeKeepsWhatOthersAddedToMadeSections() throws {
-  let entry = JSONEntry(path: ["mcp", "servers", "turnscope"], value: .string("x"))
-  let (on, made) = try entry.put(into: JSONText(Array("{\n  \"theme\": \"dark\"\n}\n".utf8)))
+  let path = ["mcp", "servers", "turnscope"]
+  let (on, made) = try config("{\n  \"theme\": \"dark\"\n}\n").put(server, at: path)
   #expect(made == 2)
   // Someone added a server beside Turnscope's in the section Turnscope made: the section stays.
   let edited = String(decoding: on, as: UTF8.self).replacingOccurrences(of: "\"servers\": {", with: "\"servers\": {\n      \"mine\": 1,")
-  let off = try #require(try entry.remove(from: JSONText(Array(edited.utf8)), made: made))
+  let off = try #require(try config(edited).remove(path, made: made))
   #expect(String(decoding: off, as: UTF8.self) == "{\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"servers\": {\n      \"mine\": 1\n    }\n  }\n}\n")
 }

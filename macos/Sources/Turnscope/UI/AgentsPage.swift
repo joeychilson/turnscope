@@ -115,103 +115,81 @@ private struct CommandRow: View {
   }
 }
 
-/// The limits tool in each installed agent, as Settings shows it. Agents' configs are read off the main actor each
-/// time Settings opens; the last reading stays meanwhile, so the value doesn't flash. A flip shows at once and is
-/// applied off the main actor, one after another per agent; only the latest flip's outcome lands, so a second flip
-/// that finishes before the first never flashes the first one's result.
+/// The limits tool in each installed agent, as Settings shows it. Agents' configs are read each time Settings opens; the
+/// last reading stays meanwhile, so the value doesn't flash. A flip shows at once and is applied off the main actor;
+/// flips made meanwhile only change where it ends up.
 @MainActor @Observable final class LimitsTools {
   /// Nil until the first read finishes.
   private(set) var statuses: [Agent: LimitsToolStatus]?
-  /// Where each switch was flipped to, while that's being applied.
-  private(set) var flipped: [Agent: Bool] = [:]
   /// Agents whose change has taken long enough to say "Updating…".
   private(set) var updating: Set<Agent> = []
   private(set) var problems: [Agent: String] = [:]
-  private(set) var failed: [Agent] = []
+  /// Agents whose last flip didn't take.
+  private(set) var failed: Set<Agent> = []
+  /// Where each switch was flipped to, while that's being applied.
+  private var wanted: [Agent: Bool] = [:]
 
   @ObservationIgnored private let engine: Engine
-  @ObservationIgnored private var changes: [Agent: Task<Void, Never>] = [:]
-  @ObservationIgnored private var flips: [Agent: Int] = [:]
 
   init(engine: Engine) { self.engine = engine }
 
-  func isOn(_ agent: Agent) -> Bool { flipped[agent] ?? (statuses?[agent] == .on) }
+  func isOn(_ agent: Agent) -> Bool { wanted[agent] ?? (statuses?[agent] == .on) }
 
   func refresh(_ agents: [Agent]) async {
-    let read = await withTaskGroup(of: (Agent, Result<LimitsToolStatus, LimitsToolFailure>).self) { group in
-      for agent in agents { group.addTask { (agent, await Self.status(agent)) } }
-      var read: [Agent: Result<LimitsToolStatus, LimitsToolFailure>] = [:]
-      for await (agent, result) in group { read[agent] = result }
-      return read
+    var read: [Agent: (LimitsToolStatus?, String?)] = [:]
+    for agent in agents { read[agent] = await status(agent) }
+    // Shown together; an agent mid-change keeps what it shows, and its change reads it again when done.
+    var statuses = statuses ?? [:]
+    for (agent, (status, problem)) in read where wanted[agent] == nil {
+      statuses[agent] = status
+      problems[agent] = problem
+      failed.remove(agent)
     }
-    // A fresh reading replaces the last one and any failure; an agent mid-change keeps what it shows, and its change
-    // reads it again when done.
-    var statuses = statuses ?? [:], problems = problems, failed = failed
-    for (agent, result) in read where changes[agent] == nil {
-      statuses[agent] = try? result.get()
-      problems[agent] = result.failure?.message
-      failed.removeAll { $0 == agent }
-    }
-    if statuses != self.statuses { self.statuses = statuses }
-    if problems != self.problems { self.problems = problems }
-    if failed != self.failed { self.failed = failed }
+    self.statuses = statuses
   }
 
   func flip(_ agent: Agent) {
-    let on = !isOn(agent)
-    flipped[agent] = on
-    let flip = flips[agent, default: 0] + 1
-    flips[agent] = flip
-    let previous = changes[agent]
-    changes[agent] = Task {
-      await previous?.value
-      let slow = Task {
-        guard (try? await Task.sleep(for: .seconds(0.3))) != nil, flips[agent] == flip else { return }
-        updating.insert(agent)
-      }
-      let problem = await apply(on, in: agent)
-      let status = await Self.status(agent)
-      slow.cancel()
-      guard flips[agent] == flip else { return }
-      changes[agent] = nil
-      flipped[agent] = nil
-      updating.remove(agent)
-      var statuses = statuses ?? [:]
-      statuses[agent] = try? status.get()
-      self.statuses = statuses
-      problems[agent] = problem ?? status.failure?.message
-      failed.removeAll { $0 == agent }
-      if problem != nil { failed.append(agent) }
-    }
+    let applying = wanted[agent] != nil
+    wanted[agent] = !isOn(agent)
+    if !applying { Task { await apply(agent) } }
   }
 
-  private func apply(_ on: Bool, in agent: Agent) async -> String? {
-    let tool = LimitsTool(agent)
-    let made = engine.state.madeConfig[agent] ?? 0
-    do throws(LimitsToolFailure) {
-      if on {
-        let next = try await tool.turnOn(made: made)
-        engine.update { $0.madeConfig[agent] = next }
-      } else {
-        try await tool.turnOff(made: made)
-        engine.update { $0.madeConfig[agent] = nil }
-      }
+  private func apply(_ agent: Agent) async {
+    let slow = Task {
+      try await Task.sleep(for: .seconds(0.3))
+      if wanted[agent] != nil { updating.insert(agent) }
+    }
+    var on: Bool?, problem: String?, read: (status: LimitsToolStatus?, problem: String?)
+    repeat {
+      on = wanted[agent]
+      problem = await turn(agent, on: on!)
+      read = await status(agent)
+    } while wanted[agent] != on
+    slow.cancel()
+    wanted[agent] = nil
+    updating.remove(agent)
+    statuses?[agent] = read.status
+    problems[agent] = problem ?? read.problem
+    if problem != nil { failed.insert(agent) } else { failed.remove(agent) }
+  }
+
+  /// What went wrong, if anything did.
+  private func turn(_ agent: Agent, on: Bool) async -> String? {
+    let tool = LimitsTool(agent), made = engine.state.madeConfig[agent] ?? 0
+    do {
+      let next = on ? try await tool.turnOn(made: made) : nil
+      if !on { try await tool.turnOff(made: made) }
+      engine.update { $0.madeConfig[agent] = next }
       // Saved now: a copy killed before the usual save would forget what to take out when it's turned off.
       engine.flush()
       return nil
     } catch {
-      return error.message
+      return (error as? Refusal)?.message
     }
   }
 
-  private nonisolated static func status(_ agent: Agent) async -> Result<LimitsToolStatus, LimitsToolFailure> {
-    do throws(LimitsToolFailure) { return .success(try await LimitsTool(agent).status()) } catch { return .failure(error) }
-  }
-}
-
-private extension Result {
-  var failure: Failure? {
-    if case .failure(let failure) = self { failure } else { nil }
+  private func status(_ agent: Agent) async -> (status: LimitsToolStatus?, problem: String?) {
+    do { return (try await LimitsTool(agent).status(), nil) } catch { return (nil, (error as? Refusal)?.message) }
   }
 }
 
@@ -236,14 +214,14 @@ private extension Result {
 
   func refresh() async {
     let status = await CommandLink().status()
-    if status != self.status { self.status = status }
+    self.status = status
   }
 
   func press() async {
     guard let action, !busy else { return }
     busy = true
     let link = CommandLink()
-    do throws(CommandLinkFailure) {
+    do {
       switch action {
       case .install: try await link.install()
       case .replace: try await link.replace()
@@ -251,7 +229,7 @@ private extension Result {
       }
       problem = nil
     } catch {
-      problem = error.message
+      problem = (error as? Refusal)?.message
     }
     await refresh()
     busy = false

@@ -24,14 +24,14 @@ private func link(_ home: TempHome, to target: String) throws {
   let home = try TempHome()
   let command = CommandLink(home: home.url, executable: exe, shell: "/bin/zsh")
   try home.write(".local/bin/turnscope", "someone's own script")
-  await #expect(throws: CommandLinkFailure.taken) { try await command.install() }
-  await #expect(throws: CommandLinkFailure.taken) { try await command.replace() }
+  await #expect(throws: Refusal.taken) { try await command.install() }
+  await #expect(throws: Refusal.taken) { try await command.replace() }
   #expect(home.read(".local/bin/turnscope") == "someone's own script")
 
   try FileManager.default.removeItem(atPath: command.link)
   try link(home, to: "/usr/bin/true")
-  await #expect(throws: CommandLinkFailure.taken) { try await command.install() }
-  await #expect(throws: CommandLinkFailure.taken) { try await command.replace() }
+  await #expect(throws: Refusal.taken) { try await command.install() }
+  await #expect(throws: Refusal.taken) { try await command.replace() }
   #expect(try FileManager.default.destinationOfSymbolicLink(atPath: command.link) == "/usr/bin/true")
 }
 
@@ -49,7 +49,7 @@ func replaceSwapsOnlyALinkToAnotherCopy(_ other: String) async throws {
   let command = CommandLink(home: home.url, executable: exe, shell: "/bin/zsh")
   // Another copy that's there, or one since deleted (its disk image ejected).
   try link(home, to: other.hasPrefix("/") ? other : try makeCopy(in: home, other))
-  await #expect(throws: CommandLinkFailure.taken) { try await command.install() }
+  await #expect(throws: Refusal.taken) { try await command.install() }
   try await command.replace()
   #expect(try FileManager.default.destinationOfSymbolicLink(atPath: command.link) == exe.path)
   #expect(try FileManager.default.contentsOfDirectory(atPath: home.path + "/.local/bin") == ["turnscope"])
@@ -60,7 +60,7 @@ func replaceSwapsOnlyALinkToAnotherCopy(_ other: String) async throws {
   let command = CommandLink(home: home.url, executable: exe, shell: "/bin/zsh")
   let lookalike = try makeCopy(in: home, "Other", id: "com.example.other")
   try link(home, to: lookalike)
-  await #expect(throws: CommandLinkFailure.taken) { try await command.replace() }
+  await #expect(throws: Refusal.taken) { try await command.replace() }
   #expect(try FileManager.default.destinationOfSymbolicLink(atPath: command.link) == lookalike)
 }
 
@@ -98,7 +98,7 @@ func addToPathAppendsOnceKeepingEveryByte(_ shell: String, _ file: String, _ ori
   let command = CommandLink(home: home.url, executable: exe, shell: "/bin/zsh")
   try await command.addToPath()
   #expect(home.snapshot() == before)
-  await #expect(throws: CommandLinkFailure.unknownShell("tcsh")) {
+  await #expect(throws: Refusal.unknownShell("tcsh")) {
     try await CommandLink(home: home.url, executable: exe, shell: "/bin/tcsh").addToPath()
   }
 }

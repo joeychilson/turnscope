@@ -342,7 +342,7 @@ nonisolated extension Wording {
 
   /// Settings › Agents' value: "None installed", "Off", "All on", "Claude Code and Pi", "3 of 4 on", or amber
   /// "Pi didn't change" / "Pi uses another copy". Nil until the agents' configs have been read.
-  func agentsSummary(installed: [Agent], statuses: [Agent: LimitsToolStatus]?, failed: [Agent])
+  func agentsSummary(installed: [Agent], statuses: [Agent: LimitsToolStatus]?, failed: Set<Agent>)
     -> (text: String, amber: Bool)? {
     if installed.isEmpty { return ("None installed", false) }
     if let agent = installed.first(where: failed.contains) { return ("\(agent.name) didn't change", true) }

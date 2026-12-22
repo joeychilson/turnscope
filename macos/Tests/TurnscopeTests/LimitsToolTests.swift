@@ -170,11 +170,11 @@ func limitsToolReturnsRealConfigsByteForByte(_ agent: Agent, _ file: String, _ o
 }
 
 @Test(arguments: [
-  (Agent.claudeCode, ".claude.json", "{\"a\": ", LimitsToolFailure.unreadable(file: ".claude.json")),
-  (.pi, ".pi/agent/mcp.json", "{\"mcpServers\": [1]}", .unsafe(file: "mcp.json")),
+  (Agent.claudeCode, ".claude.json", "{\"a\": ", Refusal.unreadable(".claude.json")),
+  (.pi, ".pi/agent/mcp.json", "{\"mcpServers\": [1]}", .unsafe("mcp.json")),
   (.codex, ".codex/config.toml", "[mcp_servers]\nturnscope = { command = \"x\" }\n", .mentioned),
 ])
-func limitsToolRefusalsChangeNothing(_ agent: Agent, _ file: String, _ original: String, _ failure: LimitsToolFailure)
+func limitsToolRefusalsChangeNothing(_ agent: Agent, _ file: String, _ original: String, _ failure: Refusal)
   async throws
 {
   let home = try TempHome()

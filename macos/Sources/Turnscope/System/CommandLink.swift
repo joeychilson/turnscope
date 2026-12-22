@@ -17,23 +17,11 @@ nonisolated enum CommandLinkStatus: Sendable, Equatable {
   case otherProgram(String, canInstall: Bool)
 }
 
-/// Why the link or the PATH line couldn't be put in place. `message` fits under the command line row.
-nonisolated enum CommandLinkFailure: Error, Sendable, Equatable {
+nonisolated extension Refusal {
   /// Something other than a link to a copy of Turnscope is at `~/.local/bin/turnscope`. It's never replaced.
-  case taken
-  case unwritable(file: String)
+  static let taken = Refusal(message: "Something else is at ~/.local/bin/turnscope")
   /// The login shell isn't zsh, bash or fish, whose startup files Add to PATH knows.
-  case unknownShell(String)
-  case keptChanging(file: String)
-
-  var message: String {
-    switch self {
-    case .taken: "Something else is at ~/.local/bin/turnscope"
-    case .unwritable(let file): "Couldn't write \(file)"
-    case .unknownShell(let shell): "Can't add to PATH for \(shell)"
-    case .keptChanging(let file): "\(file) kept changing — try again"
-    }
-  }
+  static func unknownShell(_ shell: String) -> Refusal { Refusal(message: "Can't add to PATH for \(shell)") }
 }
 
 /// The `turnscope` command: the `~/.local/bin/turnscope` link to this copy's executable, and the line in the login
@@ -76,57 +64,53 @@ nonisolated struct CommandLink: Sendable {
   }
 
   /// Links `~/.local/bin/turnscope` to this copy, making the folder if needed. Never replaces what's there.
-  @concurrent func install() async throws(CommandLinkFailure) {
+  @concurrent func install() async throws {
     switch slot() {
     case .thisCopy: return
     case .empty: break
-    case .anotherCopy, .taken: throw .taken
+    case .anotherCopy, .taken: throw Refusal.taken
     }
     let folder = (link as NSString).deletingLastPathComponent
     do { try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) } catch {
-      throw .unwritable(file: "~/.local/bin")
+      throw Refusal.unwritable("~/.local/bin")
     }
     // symlink(2) refuses when anything is already there, so nothing that appeared since can be lost.
-    guard symlink(executable, link) == 0 else { throw errno == EEXIST ? .taken : .unwritable(file: "~/.local/bin/turnscope") }
+    guard symlink(executable, link) == 0 else { throw errno == EEXIST ? Refusal.taken : .unwritable("~/.local/bin/turnscope") }
   }
 
   /// Points the link at this copy instead of the other copy of Turnscope it points at, in one rename.
-  @concurrent func replace() async throws(CommandLinkFailure) {
-    guard case .anotherCopy(let target) = slot() else { throw .taken }
+  @concurrent func replace() async throws {
+    guard case .anotherCopy(let target) = slot() else { throw Refusal.taken }
     let temp = (link as NSString).deletingLastPathComponent + "/.turnscope.turnscope-"
       + String(UInt32.random(in: .min ... .max), radix: 16)
-    guard symlink(executable, temp) == 0 else { throw .unwritable(file: "~/.local/bin/turnscope") }
+    guard symlink(executable, temp) == 0 else { throw Refusal.unwritable("~/.local/bin/turnscope") }
     guard Self.destination(of: link) == target else {
       unlink(temp)
-      throw .taken
+      throw Refusal.taken
     }
     guard rename(temp, link) == 0 else {
       unlink(temp)
-      throw .unwritable(file: "~/.local/bin/turnscope")
+      throw Refusal.unwritable("~/.local/bin/turnscope")
     }
   }
 
-  @concurrent func addToPath() async throws(CommandLinkFailure) {
+  @concurrent func addToPath() async throws {
     guard let (path, line) = startupFile else {
-      throw .unknownShell((shell as NSString).lastPathComponent)
+      throw Refusal.unknownShell((shell as NSString).lastPathComponent)
     }
     let name = (path as NSString).lastPathComponent
     for _ in 0..<3 {
-      let old: [UInt8]?
-      do { old = try FileEdit.read(path) } catch { throw .unwritable(file: name) }
+      let old = try FileEdit.read(path)
       if let old, Self.mentionsLocalBin(old) { return }
-      let before = old ?? []
-      let gap = before.isEmpty ? "" : before.last == 0x0A ? "\n" : "\n\n"
-      let new = before + Array((gap + "# Added by Turnscope\n" + line + "\n").utf8)
+      let gap = old.map { $0.isEmpty ? "" : $0.last == 0x0A ? "\n" : "\n\n" } ?? ""
       do {
         try FileManager.default.createDirectory(
           atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        if try FileEdit.replace(path, with: new, expected: old), try FileEdit.read(path) == new { return }
-      } catch {
-        throw .unwritable(file: name)
-      }
+      } catch { throw Refusal.unwritable(name) }
+      let new = (old ?? []) + "\(gap)# Added by Turnscope\n\(line)\n".utf8
+      if try FileEdit.replace(path, with: new, expected: old) { return }
     }
-    throw .keptChanging(file: name)
+    throw Refusal.keptChanging(name)
   }
 
   // MARK: Pieces
