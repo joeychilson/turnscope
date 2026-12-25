@@ -6,12 +6,12 @@
     <description>Updates for Turnscope on macOS.</description>
     <language>en</language>
     <item>
-      <title>Turnscope 0.2.3</title>
-      <pubDate>Tue, 22 Dec 2026 16:58:28 +0000</pubDate>
-      <sparkle:version>0.2.3</sparkle:version>
-      <sparkle:shortVersionString>0.2.3</sparkle:shortVersionString>
+      <title>Turnscope 0.2.4</title>
+      <pubDate>Fri, 25 Dec 2026 05:09:14 +0000</pubDate>
+      <sparkle:version>0.2.4</sparkle:version>
+      <sparkle:shortVersionString>0.2.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/joeychilson/turnscope/releases/download/macos-v0.2.3/Turnscope.zip" length="4310862" type="application/octet-stream" sparkle:edSignature="No3t8+7gjz37AJu3j06tv+gR8pY1QQgUnWnxCZlBJcjwqTLCjfCQMV9OhudTlfu8Gk+zfLGBqn7D6jbPfun+BA=="/>
+      <enclosure url="https://github.com/joeychilson/turnscope/releases/download/macos-v0.2.4/Turnscope.zip" length="4284300" type="application/octet-stream" sparkle:edSignature="CNkvuUsxyAroSTe2SceamcB1zz8kMQS1UcRyYAQNQwMgc1Dmz7H+BeCdaY6sjLeSdcsLMowYegoFxXqo1l5OAA=="/>
     </item>
   </channel>
 </rss>
