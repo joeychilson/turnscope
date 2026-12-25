@@ -20,11 +20,11 @@ nonisolated struct Snapshot: Equatable, Sendable {
 nonisolated struct Section: Equatable, Sendable, Identifiable {
   /// In panel order.
   enum Kind: String, CaseIterable, Sendable {
-    /// No reading yet; shown first, under no caption.
-    case pending
     case inUse = "in-use"
     case ready
     case out
+    /// No reading yet; under no caption when it's all there is.
+    case pending
     case needsAttention = "needs-attention"
     case hidden
   }

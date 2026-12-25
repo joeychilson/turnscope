@@ -20,15 +20,15 @@ struct ListPage: View {
   }
 }
 
-/// A section: its caption, its rows, then its fold. Accounts with no reading yet have no caption; the hidden
-/// accounts are a fold of their own.
+/// A section: its caption, its rows, then its fold. Accounts with no reading yet need none when they
+/// come first; the hidden accounts are a fold of their own.
 private struct SectionView: View {
   let section: Section
   @Environment(PanelModel.self) private var model
 
   var body: some View {
     switch section.kind {
-    case .pending:
+    case .pending where model.snapshot.sections.first?.kind == .pending:
       Rows(rows: section.unfolded).padding(.top, 8)
     case .hidden:
       FoldView(section: section).padding(.top, 5)

@@ -65,7 +65,7 @@ import Testing
     state.logins["src:pending"] = LoginRecord(agent: .codex, provider: .claude, fingerprint: "f",
                                               binding: .confirmed("pending"))
     let snapshot = Snapshot(of: state, at: now)
-    #expect(snapshot.sections.map(\.kind) == [.pending, .inUse, .ready, .out, .hidden])
+    #expect(snapshot.sections.map(\.kind) == [.inUse, .ready, .out, .pending, .hidden])
     #expect(snapshot.sections.first { $0.kind == .ready }?.rows.count == 6)
     #expect(snapshot.sections.first { $0.kind == .ready }?.foldAfter == 4)
     #expect(snapshot.row("pending")?.status == .checking)
