@@ -394,6 +394,7 @@ nonisolated extension Wording {
 
   static let nickname = "Nickname"
   static let addNickname = "Add nickname"
+  static let editNickname = "Edit nickname"
 
   // MARK: Settings › footer
 

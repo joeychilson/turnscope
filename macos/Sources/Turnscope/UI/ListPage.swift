@@ -230,9 +230,9 @@ struct AccountRow: View {
           Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).passive()
             .layoutPriority(row.nickname == nil && model.editing != .nickname(row.id) ? 1 : 0)
           if open || row.nickname != nil {
-            NicknameView(row: row, open: open).padding(.leading, 4).padding(.trailing, -3)
+            NicknameView(row: row, open: open).padding(.leading, 6)
           }
-          Spacer(minLength: 6)
+          Spacer(minLength: 8)
           if !needsPerson {
             Text(wording.number(row) ?? "–")
               .font(Theme.number)
@@ -306,8 +306,8 @@ private extension View {
   func passive() -> some View { allowsHitTesting(false).accessibilityHidden(true) }
 }
 
-/// The nickname after the name. In an open row a faint pencil says it can be changed; pointed at or keyed it lights, an
-/// empty one says Add nickname, and pressed it becomes a field in place. Opening and lighting it move nothing.
+/// The nickname after the name, and in an open row a pencil to change it, lit like the panel's other icons. Pressing
+/// either writes in place, where the nickname stays.
 private struct NicknameView: View {
   let row: Row
   let open: Bool
@@ -321,29 +321,18 @@ private struct NicknameView: View {
         NicknameField(row: row)
       } else {
         Button { model.press(item) } label: {
-          let pencil = Image(systemName: "square.and.pencil")
-            .foregroundStyle(light == nil ? Color.tertiaryText : .secondaryText)
-            .opacity(open ? 1 : 0)
-          // Beside a long title the nickname goes without the pencil, and the pencil without its words.
+          // Beside a long title the nickname goes without its pencil.
           ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-              if let nickname = row.nickname { Text(nickname) }
-              pencil
-              if row.nickname == nil, light != nil { Text(Wording.addNickname) }
+              name(light)
+              pencil(light)
             }
-            if let nickname = row.nickname { Text(nickname) } else { pencil }
+            if row.nickname == nil { pencil(light) } else { name(light).lit(light, fill: .clear) }
           }
-          .foregroundStyle(Color.secondaryText)
-          .padding(.horizontal, 3)
+          .padding(.vertical, 3)  // easier to hit
         }
         .buttonStyle(BareButtonStyle())
-        .pointerStyle(.horizontalText)
-        .background {
-          if light != nil {
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.buttonFill).padding(.vertical, -1.5)
-          }
-        }
-        .overlay { if light == .keys { FocusRing(radius: 5).padding(.vertical, -1.5) } }
+        .help(row.nickname == nil ? Wording.addNickname : Wording.editNickname)
         .accessibilityLabel("Nickname for \(row.title)")
         .accessibilityValue(row.nickname ?? "")
         .allowsHitTesting(open)
@@ -352,12 +341,36 @@ private struct NicknameView: View {
     }
     .font(Theme.nickname)
     .item(item)
+    .padding(.vertical, -3)
+  }
+
+  @ViewBuilder private func name(_ light: PanelModel.Light?) -> some View {
+    if let nickname = row.nickname {
+      Text(nickname).foregroundStyle(light == nil ? Color.secondaryText : .primaryText)
+    }
+  }
+
+  private func pencil(_ light: PanelModel.Light?) -> some View {
+    Image(systemName: "square.and.pencil")
+      .foregroundStyle(light == nil ? Color.tertiaryText : .primaryText)
+      .offset(y: -1)  // onto the text's baseline, which is also the middle of its square
+      .lit(light, fill: .buttonFill)
+      .padding(.horizontal, 2)
+      .opacity(open ? 1 : 0)
   }
 }
 
-/// Apple's plain text field on the button fill, as wide as the name as it's typed, up to 40 characters, where the
-/// nickname sits. Each change is saved as typed (the engine trims what it keeps); Esc puts back what it was. Mounted
-/// only while editing, so opening a row doesn't spin up AppKit's text system.
+private extension View {
+  /// The highlight, as far out on every side and taking no room of its own.
+  func lit(_ light: PanelModel.Light?, fill: Color) -> some View {
+    background { if light != nil { RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill).padding(-2) } }
+      .overlay { if light == .keys { FocusRing(radius: 5).padding(-2) } }
+  }
+}
+
+/// Apple's plain text field with nothing drawn around it, so writing a nickname looks like the nickname. As wide as the
+/// name as it's typed, up to 40 characters. Each change is saved as typed (the engine trims what it keeps); Esc puts
+/// back what it was. Mounted only while editing, so opening a row doesn't spin up AppKit's text system.
 private struct NicknameField: View {
   let row: Row
   @Environment(PanelModel.self) private var model
@@ -371,7 +384,7 @@ private struct NicknameField: View {
 
   var body: some View {
     let item = PanelModel.Item.nickname(row.id)
-    // The box is as wide as the name as typed (or the prompt), plus room for the caret.
+    // As wide as the name as typed (or the prompt), plus room for the caret.
     Text(text.isEmpty ? Wording.nickname : text).lineLimit(1).padding(.trailing, 2).hidden()
       .overlay(alignment: .leading) {
         TextField(Wording.nickname, text: $text, prompt: Text(Wording.nickname).foregroundStyle(Color.tertiaryText))
@@ -388,13 +401,6 @@ private struct NicknameField: View {
           }
       }
       .foregroundStyle(Color.primaryText)
-      .padding(.horizontal, 3)
-      // The fill and ring reach past the text's own height without adding to the line's, so the line under the title
-      // stays where it was before typing began.
-      .background {
-        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.buttonFill).padding(.vertical, -1.5)
-      }
-      .overlay { FocusRing(radius: 5).padding(.vertical, -1.5) }
   }
 }
 
