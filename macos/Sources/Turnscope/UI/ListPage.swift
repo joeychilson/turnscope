@@ -226,12 +226,13 @@ struct AccountRow: View {
         .allowsHitTesting(false)
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-          Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).layoutPriority(1)
+          // A long title gives way to a nickname, which the person chose, but not to the words Add nickname.
+          Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).layoutPriority(row.nickname == nil ? 1 : 0)
             .allowsHitTesting(false)
           if open || row.nickname != nil {
-            NicknameView(row: row, open: open).padding(.leading, 4).padding(.trailing, -4)
+            NicknameView(row: row, open: open).padding(.leading, 4).padding(.trailing, -3)
           }
-          Spacer(minLength: 8)
+          Spacer(minLength: 6)
           if !needsPerson {
             Text(wording.number(row) ?? "–")
               .font(Theme.number)
@@ -301,7 +302,8 @@ struct RowDetails: View {
 }
 
 /// The nickname after the name. In an open row a faint pencil says it can be changed; pointed at or keyed it lights, an
-/// empty one says Add nickname (laid out all along, so lighting moves nothing), and pressed it becomes a field in place.
+/// empty one says Add nickname (all laid out from the start, so opening and lighting move nothing), and pressed it
+/// becomes a field in place.
 private struct NicknameView: View {
   let row: Row
   let open: Bool
@@ -315,18 +317,20 @@ private struct NicknameView: View {
         NicknameField(row: row)
       } else {
         Button { model.press(item) } label: {
-          HStack(alignment: .firstTextBaseline, spacing: 5) {
-            if let nickname = row.nickname { Text(nickname).foregroundStyle(Color.secondaryText) }
-            if open {
-              Image(systemName: "square.and.pencil")
-                .foregroundStyle(light == nil ? Color.tertiaryText : .secondaryText)
-                .transition(.opacity)
-              if row.nickname == nil {
-                Text(Wording.addNickname).foregroundStyle(Color.secondaryText).opacity(light == nil ? 0 : 1)
-              }
+          let pencil = Image(systemName: "square.and.pencil")
+            .foregroundStyle(light == nil ? Color.tertiaryText : .secondaryText)
+            .opacity(open ? 1 : 0)
+          // Beside a long title the nickname goes without the pencil, and the pencil without its words.
+          ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+              if let nickname = row.nickname { Text(nickname) }
+              pencil
+              if row.nickname == nil { Text(Wording.addNickname).opacity(light == nil ? 0 : 1) }
             }
+            if let nickname = row.nickname { Text(nickname) } else { pencil }
           }
-          .padding(.horizontal, 4)
+          .foregroundStyle(Color.secondaryText)
+          .padding(.horizontal, 3)
         }
         .buttonStyle(BareButtonStyle())
         .pointerStyle(.horizontalText)
@@ -380,7 +384,7 @@ private struct NicknameField: View {
           }
       }
       .foregroundStyle(Color.primaryText)
-      .padding(.horizontal, 4)
+      .padding(.horizontal, 3)
       // The fill and ring reach past the text's own height without adding to the line's, so the line under the title
       // stays where it was before typing began.
       .background {
