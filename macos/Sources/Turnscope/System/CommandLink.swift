@@ -5,9 +5,9 @@ import Foundation
 nonisolated enum CommandLinkStatus: Sendable, Equatable {
   /// This copy answers to the name: "On your PATH at ~/.local/bin/turnscope".
   case onPath(String)
-  /// The link to this copy is in place, but the login shell doesn't find it: "~/.local/bin isn't on your PATH".
-  /// `canAdd` when Add to PATH has a line to add, which it doesn't once the startup file mentions `.local/bin`.
-  case linkNotOnPath(canAdd: Bool)
+  /// The link to this copy is in place and the startup file mentions `.local/bin`, but the login shell doesn't find
+  /// it, and Install has nothing left to do: "~/.local/bin isn't on your PATH".
+  case linkNotOnPath
   /// Nothing answers to the name: "Not on your PATH", with Install.
   case notInstalled
   /// Another copy of Turnscope answers to the name, or the link points at one. `canReplace` when it's the link, which
@@ -20,7 +20,7 @@ nonisolated enum CommandLinkStatus: Sendable, Equatable {
 nonisolated extension Refusal {
   /// Something other than a link to a copy of Turnscope is at `~/.local/bin/turnscope`. It's never replaced.
   static let taken = Refusal(message: "Something else is at ~/.local/bin/turnscope")
-  /// The login shell isn't zsh, bash or fish, whose startup files Add to PATH knows.
+  /// The login shell isn't zsh, bash or fish, whose startup files Install knows.
   static func unknownShell(_ shell: String) -> Refusal { Refusal(message: "Can't add to PATH for \(shell)") }
 }
 
@@ -57,19 +57,24 @@ nonisolated struct CommandLink: Sendable {
     }
     switch place {
     case .empty: return .notInstalled
-    case .thisCopy: return .linkNotOnPath(canAdd: canAddToPath)
+    case .thisCopy: return canAddToPath ? .notInstalled : .linkNotOnPath
     case .anotherCopy(let target): return .anotherCopy(target, canReplace: true)
     case .taken: return .otherProgram(link, canInstall: false)
     }
   }
 
-  /// Links `~/.local/bin/turnscope` to this copy, making the folder if needed. Never replaces what's there.
+  /// Links `~/.local/bin/turnscope` to this copy, never replacing what's there, then puts that folder on the PATH if
+  /// the login shell doesn't find it.
   @concurrent func install() async throws {
     switch slot() {
-    case .thisCopy: return
-    case .empty: break
+    case .thisCopy: break
+    case .empty: try makeLink()
     case .anotherCopy, .taken: throw Refusal.taken
     }
+    if lookUp() == nil { try addToPath() }
+  }
+
+  private func makeLink() throws {
     let folder = (link as NSString).deletingLastPathComponent
     do { try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) } catch {
       throw Refusal.unwritable("~/.local/bin")
@@ -94,7 +99,7 @@ nonisolated struct CommandLink: Sendable {
     }
   }
 
-  @concurrent func addToPath() async throws {
+  func addToPath() throws {
     guard let (path, line) = startupFile else {
       throw Refusal.unknownShell((shell as NSString).lastPathComponent)
     }
@@ -129,8 +134,6 @@ nonisolated struct CommandLink: Sendable {
   /// What a login shell runs for `turnscope`: a path, or how the shell describes an alias or function; nil for
   /// nothing, or a shell that didn't answer within a few seconds.
   private func lookUp() -> String? {
-    // A TURNSCOPE_HOME run never starts a login shell: its link is judged by itself alone.
-    if Env.isIsolated, home == Env.home.path { return nil }
     let marker = "__turnscope_lookup__"
     // A home folder other than the person's own (TURNSCOPE_HOME, tests) gets a shell that knows nothing else of
     // theirs: only that folder's startup files and the system's.

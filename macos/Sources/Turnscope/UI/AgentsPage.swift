@@ -194,10 +194,10 @@ private struct CommandRow: View {
 }
 
 /// The `turnscope` command as Settings › Agents shows it: what answers to the name, and the one thing its button does
-/// about it (Install, Replace or Add to PATH). The status asks a login shell, so it's read off the main actor when the
+/// about it (Install or Replace). The status asks a login shell, so it's read off the main actor when the
 /// page opens and again after each press; the last reading stays meanwhile.
 @MainActor @Observable final class CommandLinkState {
-  nonisolated enum Action { case install, replace, addToPath }
+  nonisolated enum Action { case install, replace }
 
   private(set) var status: CommandLinkStatus?
   private(set) var problem: String?
@@ -207,7 +207,6 @@ private struct CommandRow: View {
     switch status {
     case .notInstalled?, .otherProgram(_, canInstall: true)?: .install
     case .anotherCopy(_, canReplace: true)?: .replace
-    case .linkNotOnPath(canAdd: true)?: .addToPath
     default: nil
     }
   }
@@ -225,7 +224,6 @@ private struct CommandRow: View {
       switch action {
       case .install: try await link.install()
       case .replace: try await link.replace()
-      case .addToPath: try await link.addToPath()
       }
       problem = nil
     } catch {

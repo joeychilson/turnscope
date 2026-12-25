@@ -75,8 +75,8 @@ func addToPathAppendsOnceKeepingEveryByte(_ shell: String, _ file: String, _ ori
   let home = try TempHome()
   if let original { try home.write(file, original, mode: 0o600) }
   let command = CommandLink(home: home.url, executable: exe, shell: shell)
-  try await command.addToPath()
-  try await command.addToPath()
+  try command.addToPath()
+  try command.addToPath()
   let line = shell.hasSuffix("fish") ? "fish_add_path ~/.local/bin" : #"export PATH="$HOME/.local/bin:$PATH""#
   let gap = original.map { $0.utf8.last == 0x0A ? "\n" : "\n\n" } ?? ""
   #expect(home.read(file) == (original ?? "") + gap + "# Added by Turnscope\n" + line + "\n")
@@ -86,7 +86,7 @@ func addToPathAppendsOnceKeepingEveryByte(_ shell: String, _ file: String, _ ori
 @Test func addToPathUsesTheProfileBashReads() async throws {
   let home = try TempHome()
   try home.write(".profile", "umask 022\n")
-  try await CommandLink(home: home.url, executable: exe, shell: "/bin/bash").addToPath()
+  try CommandLink(home: home.url, executable: exe, shell: "/bin/bash").addToPath()
   #expect(home.read(".bash_profile") == nil)
   #expect(home.read(".profile")?.hasPrefix("umask 022\n\n# Added by Turnscope\n") == true)
 }
@@ -96,10 +96,10 @@ func addToPathAppendsOnceKeepingEveryByte(_ shell: String, _ file: String, _ ori
   try home.write(".zprofile", "path+=(~/.local/bin)")
   let before = home.snapshot()
   let command = CommandLink(home: home.url, executable: exe, shell: "/bin/zsh")
-  try await command.addToPath()
+  try command.addToPath()
   #expect(home.snapshot() == before)
-  await #expect(throws: Refusal.unknownShell("tcsh")) {
-    try await CommandLink(home: home.url, executable: exe, shell: "/bin/tcsh").addToPath()
+  #expect(throws: Refusal.unknownShell("tcsh")) {
+    try CommandLink(home: home.url, executable: exe, shell: "/bin/tcsh").addToPath()
   }
 }
 
@@ -110,7 +110,10 @@ func addToPathAppendsOnceKeepingEveryByte(_ shell: String, _ file: String, _ ori
   let command = CommandLink(home: home.url, executable: URL(fileURLWithPath: program), shell: "/bin/zsh")
   #expect(await command.status() == .notInstalled)
   try await command.install()
-  #expect(await command.status() == .linkNotOnPath(canAdd: true))
-  try await command.addToPath()
+  #expect(await command.status() == .onPath(command.link))
+  // Linked by an earlier version, which left the PATH to a second button.
+  try FileManager.default.removeItem(atPath: home.path + "/.zprofile")
+  #expect(await command.status() == .notInstalled)
+  try await command.install()
   #expect(await command.status() == .onPath(command.link))
 }

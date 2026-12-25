@@ -389,7 +389,6 @@ nonisolated extension Wording {
     switch action {
     case .install: "Install"
     case .replace: "Replace"
-    case .addToPath: "Add to PATH"
     }
   }
 
