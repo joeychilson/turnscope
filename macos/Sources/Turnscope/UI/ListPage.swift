@@ -223,12 +223,12 @@ struct AccountRow: View {
     return HStack(spacing: 0) {
       MarkView(name: Mark.name(row.provider), tint: needsPerson ? nil : row.urgency.tint)
         .frame(width: Theme.textColumn - Theme.margin, alignment: .leading)
-        .allowsHitTesting(false)
+        .passive()
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
           // A long title gives way to a nickname, which the person chose, but not to the words Add nickname.
-          Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).layoutPriority(row.nickname == nil ? 1 : 0)
-            .allowsHitTesting(false)
+          Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).passive()
+            .layoutPriority(row.nickname == nil && model.editing != .nickname(row.id) ? 1 : 0)
           if open || row.nickname != nil {
             NicknameView(row: row, open: open).padding(.leading, 4).padding(.trailing, -3)
           }
@@ -239,7 +239,7 @@ struct AccountRow: View {
               .foregroundStyle(row.urgency.tint ?? .primaryText)
               .contentTransition(.numericText())
               .layoutPriority(1)
-              .allowsHitTesting(false)
+              .passive()
           }
         }
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -251,7 +251,7 @@ struct AccountRow: View {
           }
         }
         .font(Theme.line)
-        .allowsHitTesting(false)
+        .passive()
       }
       .lineLimit(1)
       // A closed row's Hide sits where the number would be.
@@ -301,9 +301,13 @@ struct RowDetails: View {
   }
 }
 
+private extension View {
+  /// What the row's button already says and does: not in the pointer's or VoiceOver's way.
+  func passive() -> some View { allowsHitTesting(false).accessibilityHidden(true) }
+}
+
 /// The nickname after the name. In an open row a faint pencil says it can be changed; pointed at or keyed it lights, an
-/// empty one says Add nickname (all laid out from the start, so opening and lighting move nothing), and pressed it
-/// becomes a field in place.
+/// empty one says Add nickname, and pressed it becomes a field in place. Opening and lighting it move nothing.
 private struct NicknameView: View {
   let row: Row
   let open: Bool
@@ -325,7 +329,7 @@ private struct NicknameView: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
               if let nickname = row.nickname { Text(nickname) }
               pencil
-              if row.nickname == nil { Text(Wording.addNickname).opacity(light == nil ? 0 : 1) }
+              if row.nickname == nil, light != nil { Text(Wording.addNickname) }
             }
             if let nickname = row.nickname { Text(nickname) } else { pencil }
           }

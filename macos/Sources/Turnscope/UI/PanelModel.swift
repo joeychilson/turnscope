@@ -28,7 +28,9 @@ import SwiftUI
   /// What lit the highlight: the pointer shows only the soft fill, the keys add the focus ring.
   enum Light { case pointer, keys }
 
-  var snapshot: Snapshot { engine.snapshot }
+  /// The list holds still while a nickname is typed: a reading that moved the account would take the field with it.
+  var snapshot: Snapshot { held ?? engine.snapshot }
+  private var held: Snapshot?
   var lookingForLogins: Bool { engine.lookingForLogins }
   var refreshing: Bool { engine.refreshing }
   var settings: Settings { engine.settings }
@@ -63,6 +65,9 @@ import SwiftUI
   @ObservationIgnored private var hovered: [Item] = []
   /// A panel that opens under a resting pointer lights nothing until the pointer moves.
   @ObservationIgnored private var pointerHasMoved = false
+  /// Where the pointer pressed a row, until it leaves that spot. The nickname that slid in there isn't
+  /// under the pointer meanwhile, so a second click closes the row the first one opened.
+  @ObservationIgnored private var pressedRowAt: NSPoint?
   @ObservationIgnored private var copiedReset: Task<Void, Never>?
 
   init(engine: Engine, updates: Updates) {
@@ -89,7 +94,9 @@ import SwiftUI
     lit = nil
     light = .pointer
     editing = nil
+    held = nil
     hovered = []
+    pressedRowAt = nil
     pointerHasMoved = false
     generation += 1
     updates.installIfClosed()
@@ -150,6 +157,8 @@ import SwiftUI
   /// What's under a moving pointer counts as lit, even over what the keys lit.
   func pointerMoved() {
     pointerHasMoved = true
+    let pointer = NSEvent.mouseLocation
+    if let spot = pressedRowAt, hypot(pointer.x - spot.x, pointer.y - spot.y) > 4 { pressedRowAt = nil }
     if let under = underPointer, lit != under || light != .pointer { set(under, .pointer) }
   }
 
@@ -163,7 +172,10 @@ import SwiftUI
   private var underPointer: Item? {
     guard !hovered.isEmpty else { return nil }
     let items = items(on: top)
-    return hovered.last { items.contains($0) }
+    return hovered.last {
+      if case .nickname = $0, pressedRowAt != nil { return false }
+      return items.contains($0)
+    }
   }
 
   private func set(_ item: Item?, _ light: Light) {
@@ -236,12 +248,16 @@ import SwiftUI
     set(item, light)
     guard editing != item else { return }
     editing = item
-    if case .nickname(let id) = item { nicknameBefore = snapshot.row(id)?.nickname }
+    if case .nickname(let id) = item {
+      nicknameBefore = snapshot.row(id)?.nickname
+      held = snapshot
+    }
   }
 
   func finishEditing() {
     guard editing != nil else { return }
     editing = nil
+    held = nil
     NSApp.keyWindow?.makeFirstResponder(nil)
   }
 
@@ -252,6 +268,7 @@ import SwiftUI
   /// several can go in a row), or the hidden fold the account went into; never on to the footer. An account shown by
   /// the keys is followed to its place instead.
   func press(_ item: Item, byKeys: Bool = false) {
+    if case .nickname(let id) = item, !byKeys, pressedRowAt != nil { return press(.row(id)) }
     let page = top
     let before = items(on: page)
     // A background update can remove the focused control between key presses.
@@ -283,6 +300,7 @@ import SwiftUI
       break  // a click away from the name being typed only ends the typing
     case .row(let id):
       openRow = openRow == id ? nil : id
+      pressedRowAt = lit == item && light == .pointer ? NSEvent.mouseLocation : nil
     case .hide(let id):
       guard let row = snapshot.row(id) else { return }
       if openRow == id { openRow = nil }

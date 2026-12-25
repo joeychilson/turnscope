@@ -212,8 +212,8 @@ private struct CommandRow: View {
   }
 
   func refresh() async {
-    let status = await CommandLink().status()
-    self.status = status
+    status = await CommandLink().status()
+    if !busy { problem = nil }
   }
 
   func press() async {
