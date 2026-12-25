@@ -230,7 +230,7 @@ struct AccountRow: View {
           Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).passive()
             .layoutPriority(row.nickname == nil && model.editing != .nickname(row.id) ? 1 : 0)
           if open || row.nickname != nil {
-            NicknameView(row: row, open: open).padding(.leading, 6)
+            NicknameView(row: row, open: open).padding(.leading, 6).transition(.opacity)
           }
           Spacer(minLength: 8)
           if !needsPerson {
@@ -317,8 +317,9 @@ private struct NicknameView: View {
     let item = PanelModel.Item.nickname(row.id)
     let light = open ? model.light(of: item) : nil
     Group {
+      // They're in the same place, so one takes over from the other rather than fading through it.
       if model.editing == item {
-        NicknameField(row: row)
+        NicknameField(row: row).transition(.identity)
       } else {
         Button { model.press(item) } label: {
           // Beside a long title the nickname goes without its pencil.
@@ -337,6 +338,7 @@ private struct NicknameView: View {
         .accessibilityValue(row.nickname ?? "")
         .allowsHitTesting(open)
         .accessibilityHidden(!open)
+        .transition(.identity)
       }
     }
     .font(Theme.nickname)
