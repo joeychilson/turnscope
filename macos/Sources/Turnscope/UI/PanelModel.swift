@@ -7,7 +7,7 @@ import SwiftUI
 /// `.item(_:)`, and pressing goes through `press(_:byKeys:)`, which acts on what the item means at that moment.
 @MainActor @Observable final class PanelModel {
   enum Page: Hashable {
-    case list, settings, notifications, agents
+    case list, settings, agents
   }
 
   enum Item: Hashable {
@@ -16,11 +16,10 @@ import SwiftUI
     case fold(Section.Kind)
     case settings, quit, back
     case card(Settings.MenuBar)
-    case topic(Page)
+    case agents
     case openAtLogin, updateAutomatically, copyDiagnostics
     case update
-    case openNotificationSettings
-    case notify(NoticeEvent.Kind)
+    case notifications
     case limitsTool(Agent)
     case commandLink
     case nickname(String)
@@ -113,14 +112,9 @@ import SwiftUI
       }
       return items + [.settings, .quit]
     case .settings:
-      var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .topic(.notifications), .topic(.agents),
-                           .openAtLogin]
+      var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .notifications, .agents, .openAtLogin]
       if updates.canUpdate { items.append(.updateAutomatically) }
       return items + [updates.phase == .current ? .copyDiagnostics : .update]
-    case .notifications:
-      // Turned off in System Settings, the switches wait greyed until it's on again.
-      return notificationsOffInSystem
-        ? [.back, .openNotificationSettings] : [.back] + NoticeEvent.Kind.allCases.map { .notify($0) }
     case .agents:
       // Nothing may point at a copy on its disk image.
       guard !updates.onDiskImage else { return [.back] }
@@ -300,8 +294,8 @@ import SwiftUI
       back(byKeys: byKeys)
     case .card(let style):
       engine.update { $0.settings.menuBar = style }
-    case .topic(let page):
-      push(page)
+    case .agents:
+      push(.agents)
     case .openAtLogin:
       flipOpenAtLogin()
     case .updateAutomatically:
@@ -311,10 +305,9 @@ import SwiftUI
       copyDiagnostics()
     case .update:
       updates.press(closePanel: close)
-    case .openNotificationSettings:
-      NSWorkspace.shared.open(Notifier.settingsURL)
-    case .notify(let kind):
-      engine.update { $0.settings[keyPath: Settings.notifies(kind)].toggle() }
+    case .notifications:
+      if notificationsOffInSystem { NSWorkspace.shared.open(Notifier.settingsURL) }
+      else { engine.update { $0.settings.notifies.toggle() } }
     case .limitsTool(let agent):
       limitsTools.flip(agent)
     case .commandLink:
@@ -364,7 +357,7 @@ import SwiftUI
     switch page {
     case .list: nil
     case .settings: .settings
-    case .notifications, .agents: .topic(page)
+    case .agents: .agents
     }
   }
 

@@ -100,7 +100,6 @@ private struct PageView: View {
     switch page {
     case .list: ListPage()
     case .settings: SettingsPage()
-    case .notifications: NotificationsPage()
     case .agents: AgentsPage()
     }
   }

@@ -310,14 +310,7 @@ nonisolated extension Wording {
     return others.isEmpty ? nil : "Also works with \(list(others.map(\.name)))."
   }
 
-  /// Settings › Notifications' value: "All on", "2 of 3 on", "Off", or amber "Off in System Settings".
-  func notificationsSummary(_ settings: Settings, offInSystem: Bool) -> (text: String, amber: Bool) {
-    if offInSystem { return ("Off in System Settings", true) }
-    let on = [settings.notifyEarlyReset, settings.notifyBack, settings.notifyAttention].count { $0 }
-    return (on == 3 ? "All on" : on == 0 ? "Off" : "\(on) of 3 on", false)
-  }
-
-  /// Settings › Agents' value: "None installed", "Off", "All on", "Claude Code and Pi", "3 of 4 on", or amber
+  /// Settings › Agents' value: "None installed", "Limits tool off", "Limits tool on", "Claude Code and Pi", "3 of 4 on", or amber
   /// "Pi didn't change" / "Pi uses another copy". Nil until the agents' configs have been read.
   func agentsSummary(installed: [Agent], statuses: [Agent: LimitsToolStatus]?, failed: Set<Agent>)
     -> (text: String, amber: Bool)? {
@@ -328,8 +321,8 @@ nonisolated extension Wording {
       return ("\(agent.name) uses another copy", true)
     }
     let on = installed.filter { statuses[$0] == .on }
-    if on.isEmpty { return ("Off", false) }
-    if on.count == installed.count { return ("All on", false) }
+    if on.isEmpty { return ("Limits tool off", false) }
+    if on.count == installed.count { return ("Limits tool on", false) }
     return (on.count <= 2 ? list(on.map(\.name)) : "\(on.count) of \(installed.count) on", false)
   }
 
@@ -338,6 +331,8 @@ nonisolated extension Wording {
   static let settings = "Settings"
   static let menuBar = "Menu bar"
   static let notifications = "Notifications"
+  static let offInSystemSettings = "Off in System Settings"
+  static let open = "Open"
   static let agents = "Agents"
   static let openAtLogin = "Open at login"
   static let updateAutomatically = "Update automatically"
@@ -350,20 +345,6 @@ nonisolated extension Wording {
 
   func menuBarStyleSummary(_ style: Settings.MenuBar) -> String {
     style == .allInUse ? "Every account in use, up to three" : "The most urgent account in use, then how many more"
-  }
-
-  // MARK: Settings › Notifications
-
-  static let notifyMeWhen = "Notify me when"
-  static let offInSystemSettings = "Turned off in System Settings"
-  static let open = "Open"
-
-  func notify(_ kind: NoticeEvent.Kind) -> String {
-    switch kind {
-    case .earlyReset: "A limit resets early"
-    case .back: "An account that ran out is back"
-    case .attention: "A login needs attention"
-    }
   }
 
   // MARK: Launch

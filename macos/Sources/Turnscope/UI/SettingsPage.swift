@@ -4,7 +4,6 @@ struct SettingsPage: View {
   @Environment(PanelModel.self) private var model
 
   var body: some View {
-    let wording = model.wording
     PageLayout(header: { PageHeader(title: Wording.settings) }, content: {
       VStack(spacing: 3) {
         SettingsRow(symbol: "menubar.rectangle", label: Wording.menuBar) { EmptyView() }
@@ -15,11 +14,17 @@ struct SettingsPage: View {
         }
         .padding(.horizontal, Theme.margin)
         .padding(.bottom, 5)
-        TopicRow(page: .notifications, symbol: "bell", label: Wording.notifications,
-                 value: wording.notificationsSummary(model.settings, offInSystem: model.notificationsOffInSystem))
-        TopicRow(page: .agents, symbol: "apple.terminal", label: Wording.agents,
-                 value: wording.agentsSummary(installed: model.snapshot.installedAgents,
-                                              statuses: model.limitsTools.statuses, failed: model.limitsTools.failed))
+        if model.notificationsOffInSystem {
+          SettingsRow(symbol: "bell.slash", tint: .amber, label: Wording.notifications) {
+            HStack(spacing: 8) {
+              Text(Wording.offInSystemSettings).font(Theme.settingsRow).foregroundStyle(Color.amber)
+              SmallButton(title: Wording.open, item: .notifications, spoken: "Open Turnscope's notification settings")
+            }
+          }
+        } else {
+          SwitchRow(symbol: "bell", label: Wording.notifications, item: .notifications, isOn: model.settings.notifies)
+        }
+        AgentsLink()
         SwitchRow(symbol: "power", label: Wording.openAtLogin, item: .openAtLogin, isOn: model.openAtLogin)
         if model.updates.canUpdate {
           SwitchRow(symbol: "arrow.down.circle", label: Wording.updateAutomatically, item: .updateAutomatically,
@@ -122,18 +127,16 @@ extension View {
   }
 }
 
-private struct TopicRow: View {
-  let page: PanelModel.Page
-  let symbol: String
-  let label: String
-  let value: (text: String, amber: Bool)?
+private struct AgentsLink: View {
   @Environment(PanelModel.self) private var model
 
   var body: some View {
-    let item = PanelModel.Item.topic(page)
+    let item = PanelModel.Item.agents
+    let value = model.wording.agentsSummary(installed: model.snapshot.installedAgents,
+                                            statuses: model.limitsTools.statuses, failed: model.limitsTools.failed)
     let light = model.light(of: item)
     Button { model.press(item) } label: {
-      SettingsRow(symbol: symbol, label: label) {
+      SettingsRow(symbol: "apple.terminal", label: Wording.agents) {
         HStack(spacing: 8) {
           Text(value?.text ?? "")
             .font(Theme.settingsRow)
@@ -146,7 +149,7 @@ private struct TopicRow: View {
       }
     }
     .buttonStyle(BareButtonStyle())
-    .accessibilityLabel(label)
+    .accessibilityLabel(Wording.agents)
     .accessibilityValue(value?.text ?? "")
     .item(item)
     .highlight(light, fill: light != nil, radius: Theme.litRadius, inset: Theme.litInset)
@@ -256,42 +259,4 @@ struct MenuBarCard: View {
   private static let previews = Dictionary(uniqueKeysWithValues: [Settings.MenuBar.allInUse, .mostUrgent].map {
     ($0, MenuBarPicture.example($0).image(height: 22))
   })
-}
-
-/// Settings › Notifications: a switch for each notice. When macOS has Turnscope's notifications off, that comes first,
-/// with Open, and the switches wait greyed.
-struct NotificationsPage: View {
-  @Environment(PanelModel.self) private var model
-
-  var body: some View {
-    let off = model.notificationsOffInSystem
-    PageLayout(header: { PageHeader(title: Wording.notifications) }, content: {
-      VStack(alignment: .leading, spacing: 3) {
-        if off {
-          SettingsRow(symbol: "bell.slash", tint: .amber, label: Wording.offInSystemSettings) {
-            SmallButton(title: Wording.open, item: .openNotificationSettings,
-                        spoken: "Open Turnscope's notification settings")
-          }
-          .padding(.bottom, 4)
-        }
-        VStack(alignment: .leading, spacing: 3) {
-          SettingsCaption(text: Wording.notifyMeWhen, top: 0)
-          ForEach(NoticeEvent.Kind.allCases, id: \.self) { kind in
-            let label = model.wording.notify(kind)
-            HStack(spacing: 8) {
-              Text(label).font(Theme.settingsRow).foregroundStyle(Color.primaryText).accessibilityHidden(true)
-              Spacer(minLength: 0)
-              ItemSwitch(label: label, item: .notify(kind), isOn: model.settings[keyPath: Settings.notifies(kind)])
-            }
-            .padding(.horizontal, Theme.margin)
-            .frame(minHeight: 32)
-            .accessibilityElement(children: .contain)
-          }
-        }
-        .disabled(off)
-        .opacity(off ? 0.5 : 1)
-      }
-      .padding(.bottom, 12)
-    }, footer: { EmptyView() })
-  }
 }

@@ -1,8 +1,7 @@
 import Foundation
 
 nonisolated struct NoticeEvent: Equatable, Sendable {
-  /// In the order Settings › Notifications lists them.
-  enum Kind: String, CaseIterable, Sendable { case earlyReset, back, attention }
+  enum Kind: Sendable { case earlyReset, back, attention }
 
   var kind: Kind
   var accountID: String

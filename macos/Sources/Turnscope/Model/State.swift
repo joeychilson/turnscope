@@ -48,6 +48,12 @@ nonisolated struct Settings: Codable, Equatable, Sendable {
   var notifyAttention = true
   var updateAutomatically = true
 
+  /// The one switch for all three, which 0.2.3 and earlier set apart: on while any is, so theirs stay as they were.
+  var notifies: Bool {
+    get { notifyEarlyReset || notifyBack || notifyAttention }
+    set { (notifyEarlyReset, notifyBack, notifyAttention) = (newValue, newValue, newValue) }
+  }
+
   static func notifies(_ kind: NoticeEvent.Kind) -> WritableKeyPath<Settings, Bool> {
     switch kind {
     case .earlyReset: \.notifyEarlyReset
