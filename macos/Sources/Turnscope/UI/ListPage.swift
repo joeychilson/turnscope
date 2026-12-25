@@ -274,10 +274,13 @@ struct RowDetails: View {
               .lineLimit(facts[index].value.contains(" ") ? 2 : 1)
               .truncationMode(.middle)
               .fixedSize(horizontal: false, vertical: true)
-              // Room at the foot for Hide or Show.
-              .padding(.trailing, index == facts.count - 1 ? 52 : 0)
               .accessibilityLabel("\(facts[index].label): \(facts[index].value)")
           }
+        }
+        GridRow {
+          Text(Wording.nickname).foregroundStyle(Color.hintText).accessibilityHidden(true)
+          // Room at the foot for Hide or Show.
+          NicknameFact(row: row).padding(.trailing, 52)
         }
       }
       .font(Theme.label)
@@ -288,6 +291,78 @@ struct RowDetails: View {
     .padding(.top, 8)
     .padding(.bottom, 10)
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// The nickname in an open row: pressed, it becomes a field in the same place.
+private struct NicknameFact: View {
+  let row: Row
+  @Environment(PanelModel.self) private var model
+
+  var body: some View {
+    let item = PanelModel.Item.nickname(row.id)
+    Group {
+      if model.editing == item {
+        NicknameField(row: row)
+      } else {
+        Button { model.press(item) } label: {
+          Text(row.nickname ?? Wording.addNickname)
+            .foregroundStyle(row.nickname == nil ? Color.hintText : .bodyText)
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+        }
+        .buttonStyle(StepButtonStyle(light: model.light(of: item), rest: row.nickname == nil ? .buttonFill : .clear,
+                                     lit: .buttonHover, pressed: .buttonPressed))
+        .accessibilityLabel("Nickname for \(row.title)")
+        .accessibilityValue(row.nickname ?? "")
+      }
+    }
+    .item(item)
+    // The box reaches past the text, which stays in line with the facts above.
+    .padding(.leading, -5)
+  }
+}
+
+/// Apple's plain text field on the button fill, as wide as the name as it's typed, up to 40 characters, where the
+/// nickname sits. Each change is saved as typed (the engine trims what it keeps); Esc puts back what it was. Mounted
+/// only while editing, so opening a row doesn't spin up AppKit's text system.
+private struct NicknameField: View {
+  let row: Row
+  @Environment(PanelModel.self) private var model
+  @SwiftUI.State private var text: String
+  @FocusState private var focused: Bool
+
+  init(row: Row) {
+    self.row = row
+    _text = SwiftUI.State(initialValue: row.nickname ?? "")
+  }
+
+  var body: some View {
+    let item = PanelModel.Item.nickname(row.id)
+    // The box is as wide as the name as typed (or the prompt), plus room for the caret.
+    Text(text.isEmpty ? Wording.nickname : text).lineLimit(1).padding(.trailing, 2).hidden()
+      .overlay(alignment: .leading) {
+        TextField(Wording.nickname, text: $text, prompt: Text(Wording.nickname).foregroundStyle(Color.tertiaryText))
+          .textFieldStyle(.plain)
+          .focused($focused)
+          .accessibilityLabel("Nickname for \(row.title)")
+          .onAppear { focused = true }
+          .onChange(of: text) {
+            if text.count > Clean.nickname { text = String(text.prefix(Clean.nickname)) }
+            if model.editing == item { model.setNickname(text, for: row.id) }
+          }
+          .onChange(of: focused) {
+            if !focused, model.editing == item { model.finishEditing() }
+          }
+      }
+      .foregroundStyle(Color.primaryText)
+      .padding(.horizontal, 5)
+      // The fill and ring reach past the text's own height without adding to the line's, so the line under the title
+      // stays where it was before typing began.
+      .background {
+        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.buttonFill).padding(.vertical, -1.5)
+      }
+      .overlay { FocusRing(radius: 5).padding(.vertical, -1.5) }
   }
 }
 

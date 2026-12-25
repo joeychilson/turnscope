@@ -102,7 +102,6 @@ private struct PageView: View {
     case .settings: SettingsPage()
     case .notifications: NotificationsPage()
     case .agents: AgentsPage()
-    case .accounts: AccountsPage()
     }
   }
 }

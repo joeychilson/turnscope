@@ -7,7 +7,7 @@ import SwiftUI
 /// `.item(_:)`, and pressing goes through `press(_:byKeys:)`, which acts on what the item means at that moment.
 @MainActor @Observable final class PanelModel {
   enum Page: Hashable {
-    case list, settings, notifications, agents, accounts
+    case list, settings, notifications, agents
   }
 
   enum Item: Hashable {
@@ -24,7 +24,6 @@ import SwiftUI
     case limitsTool(Agent)
     case commandLink
     case nickname(String)
-    case show(String)
   }
 
   /// What lit the highlight: the pointer shows only the soft fill, the keys add the focus ring.
@@ -61,7 +60,7 @@ import SwiftUI
   @ObservationIgnored private let engine: Engine
   @ObservationIgnored let wording = Wording.current
   @ObservationIgnored var close: () -> Void = {}
-  /// What the pointer is over, outermost first: a row, then the Hide inside it.
+  /// What the pointer is over, outermost first: a row, then the nickname or Hide inside it.
   @ObservationIgnored private var hovered: [Item] = []
   /// A panel that opens under a resting pointer lights nothing until the pointer moves.
   @ObservationIgnored private var pointerHasMoved = false
@@ -115,7 +114,7 @@ import SwiftUI
       return items + [.settings, .quit]
     case .settings:
       var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .topic(.notifications), .topic(.agents),
-                           .topic(.accounts), .openAtLogin]
+                           .openAtLogin]
       if updates.canUpdate { items.append(.updateAutomatically) }
       return items + [updates.phase == .current ? .copyDiagnostics : .update]
     case .notifications:
@@ -127,24 +126,11 @@ import SwiftUI
       guard !updates.onDiskImage else { return [.back] }
       return [.back] + snapshot.installedAgents.map { .limitsTool($0) }
         + (commandLink.action != nil ? [.commandLink] : [])
-    case .accounts:
-      return [.back] + accounts.flatMap { [Item.nickname($0.id), .show($0.id)] }
-    }
-  }
-
-  /// Every account, hidden or not, in an order that doesn't move as they change: by provider, then title, then the
-  /// line under it.
-  var accounts: [Row] {
-    let order = Provider.allCases
-    return snapshot.rows.sorted { a, b in
-      let left = (order.firstIndex(of: a.provider) ?? 0, a.title, wording.detail(a), a.id)
-      let right = (order.firstIndex(of: b.provider) ?? 0, b.title, wording.detail(b), b.id)
-      return left < right
     }
   }
 
   private func rowItems(_ row: Row) -> [Item] {
-    hasHideButton(row) ? [.row(row.id), .hide(row.id)] : [.row(row.id)]
+    [.row(row.id)] + (openRow == row.id ? [.nickname(row.id)] : []) + (hasHideButton(row) ? [.hide(row.id)] : [])
   }
 
   /// An open row has Hide or Show at its foot; a closed one only when it needs the person (Hide instead of a number).
@@ -300,7 +286,7 @@ import SwiftUI
     switch item {
     case .row(let id):
       openRow = openRow == id ? nil : id
-    case .hide(let id), .show(let id):
+    case .hide(let id):
       guard let row = snapshot.row(id) else { return }
       if openRow == id { openRow = nil }
       engine.update { $0.accounts[id]?.hidden = !row.hidden }
@@ -378,7 +364,7 @@ import SwiftUI
     switch page {
     case .list: nil
     case .settings: .settings
-    case .notifications, .agents, .accounts: .topic(page)
+    case .notifications, .agents: .topic(page)
     }
   }
 

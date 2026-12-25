@@ -189,12 +189,6 @@ nonisolated struct Wording: Sendable {
     return parts.joined(separator: ", ")
   }
 
-  /// Settings › Accounts' value: "None yet", "All shown", "2 hidden".
-  func accountsSummary(_ snapshot: Snapshot) -> String {
-    if snapshot.rows.isEmpty { return "None yet" }
-    return snapshot.hiddenCount == 0 ? "All shown" : "\(snapshot.hiddenCount) hidden"
-  }
-
   func signInHint(_ agent: Agent) -> String {
     switch agent {
     case .claudeCode, .pi: "Sign in with `/login`"
@@ -345,7 +339,6 @@ nonisolated extension Wording {
   static let menuBar = "Menu bar"
   static let notifications = "Notifications"
   static let agents = "Agents"
-  static let accounts = "Accounts"
   static let openAtLogin = "Open at login"
   static let updateAutomatically = "Update automatically"
   static let copyDiagnostics = "Copy diagnostics"
@@ -419,21 +412,8 @@ nonisolated extension Wording {
     }
   }
 
-  // MARK: Settings › Accounts
-
-  static let showInPanel = "Show in the panel"
   static let nickname = "Nickname"
-  static let addNickname = "Add nickname"
-  static let noAccounts = "Accounts show up here once an agent is signed in."
-
-  /// The line under an account: its email (with the team when one email is in two), else its key hint, else its team,
-  /// else where it's signed in (a login not read yet has nothing else to tell it from another).
-  func detail(_ row: Row) -> String {
-    if let email = row.email { return row.showTeam ? row.team.map { "\(email) · \($0)" } ?? email : email }
-    if let known = row.keyHint ?? row.team { return known }
-    if case .agents(let agents) = row.presence { return "Signed in to \(list(agents.map(\.name)))" }
-    return signedIn(row.presence)
-  }
+  static let addNickname = "Add"
 
   // MARK: Settings › footer
 
