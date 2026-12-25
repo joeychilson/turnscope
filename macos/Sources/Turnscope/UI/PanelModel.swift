@@ -276,8 +276,11 @@ import SwiftUI
   }
 
   private func perform(_ item: Item, byKeys: Bool) {
+    let naming = editing
     if case .nickname = item {} else { finishEditing() }
     switch item {
+    case .row(let id) where naming == .nickname(id):
+      break  // a click away from the name being typed only ends the typing
     case .row(let id):
       openRow = openRow == id ? nil : id
     case .hide(let id):
