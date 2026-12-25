@@ -67,12 +67,10 @@ for _ in 1 2 3 4 5; do
 done
 measure "on ⌘,"
 
-# Settings, each topic in turn (going back lights the topic's row, so ↓ moves to the next), then closed.
+# Settings, its Agents page, then closed.
 $probe click $pid >/dev/null
 sleep 0.4
 keys cmd-, down down down down return
-keys esc down return
-keys esc down return
 keys esc esc esc
 measure "in the Settings tour"
 tour_mem=$mem
