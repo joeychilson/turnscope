@@ -393,7 +393,7 @@ nonisolated extension Wording {
   }
 
   static let nickname = "Nickname"
-  static let addNickname = "Add"
+  static let addNickname = "Add nickname"
 
   // MARK: Settings › footer
 

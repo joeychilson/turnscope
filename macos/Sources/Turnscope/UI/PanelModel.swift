@@ -112,7 +112,7 @@ import SwiftUI
       }
       return items + [.settings, .quit]
     case .settings:
-      var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .notifications, .agents, .openAtLogin]
+      var items: [Item] = [.back, .card(.allInUse), .card(.mostUrgent), .agents, .notifications, .openAtLogin]
       if updates.canUpdate { items.append(.updateAutomatically) }
       return items + [updates.phase == .current ? .copyDiagnostics : .update]
     case .agents:

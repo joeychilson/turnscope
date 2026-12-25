@@ -177,11 +177,15 @@ struct AccountRow: View {
     let wording = model.wording
     let now = model.snapshot.at
     VStack(alignment: .leading, spacing: 0) {
-      Button { model.press(.row(row.id)) } label: { header(wording, now) }
-        .buttonStyle(BareButtonStyle())
-        .accessibilityLabel(wording.spoken(row, at: now))
-        .accessibilityAddTraits(open ? .isSelected : [])
-        .accessibilitySortPriority(1)
+      header(wording, now, open: open)
+        // The row's button is behind what it shows, so the nickname can be a button of its own.
+        .background {
+          Button { model.press(.row(row.id)) } label: { Color.clear }
+            .buttonStyle(BareButtonStyle())
+            .accessibilityLabel(wording.spoken(row, at: now))
+            .accessibilityAddTraits(open ? .isSelected : [])
+            .accessibilitySortPriority(1)
+        }
         .overlay(alignment: .trailing) {
           if !open, let hideButton { hide(hideButton) }
         }
@@ -214,16 +218,18 @@ struct AccountRow: View {
 
   private var needsPerson: Bool { row.status?.needsAttention == true }
 
-  private func header(_ wording: Wording, _ now: Date) -> some View {
+  private func header(_ wording: Wording, _ now: Date, open: Bool) -> some View {
     let countdown = needsPerson ? nil : wording.countdown(row, at: now)
     return HStack(spacing: 0) {
       MarkView(name: Mark.name(row.provider), tint: needsPerson ? nil : row.urgency.tint)
         .frame(width: Theme.textColumn - Theme.margin, alignment: .leading)
+        .allowsHitTesting(false)
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-          Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText)
-          if let nickname = row.nickname {
-            Text(nickname).font(Theme.nickname).foregroundStyle(Color.secondaryText).padding(.leading, 6)
+          Text(row.title).font(Theme.title).foregroundStyle(Color.primaryText).layoutPriority(1)
+            .allowsHitTesting(false)
+          if open || row.nickname != nil {
+            NicknameView(row: row, open: open).padding(.leading, 4).padding(.trailing, -4)
           }
           Spacer(minLength: 8)
           if !needsPerson {
@@ -231,6 +237,8 @@ struct AccountRow: View {
               .font(Theme.number)
               .foregroundStyle(row.urgency.tint ?? .primaryText)
               .contentTransition(.numericText())
+              .layoutPriority(1)
+              .allowsHitTesting(false)
           }
         }
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -242,6 +250,7 @@ struct AccountRow: View {
           }
         }
         .font(Theme.line)
+        .allowsHitTesting(false)
       }
       .lineLimit(1)
       // A closed row's Hide sits where the number would be.
@@ -274,13 +283,10 @@ struct RowDetails: View {
               .lineLimit(facts[index].value.contains(" ") ? 2 : 1)
               .truncationMode(.middle)
               .fixedSize(horizontal: false, vertical: true)
+              // Room at the foot for Hide or Show.
+              .padding(.trailing, index == facts.count - 1 ? 52 : 0)
               .accessibilityLabel("\(facts[index].label): \(facts[index].value)")
           }
-        }
-        GridRow {
-          Text(Wording.nickname).foregroundStyle(Color.hintText).accessibilityHidden(true)
-          // Room at the foot for Hide or Show.
-          NicknameFact(row: row).padding(.trailing, 52)
         }
       }
       .font(Theme.label)
@@ -294,32 +300,50 @@ struct RowDetails: View {
   }
 }
 
-/// The nickname in an open row: pressed, it becomes a field in the same place.
-private struct NicknameFact: View {
+/// The nickname after the name. In an open row a faint pencil says it can be changed; pointed at or keyed it lights, an
+/// empty one says Add nickname (laid out all along, so lighting moves nothing), and pressed it becomes a field in place.
+private struct NicknameView: View {
   let row: Row
+  let open: Bool
   @Environment(PanelModel.self) private var model
 
   var body: some View {
     let item = PanelModel.Item.nickname(row.id)
+    let light = open ? model.light(of: item) : nil
     Group {
       if model.editing == item {
         NicknameField(row: row)
       } else {
         Button { model.press(item) } label: {
-          Text(row.nickname ?? Wording.addNickname)
-            .foregroundStyle(row.nickname == nil ? Color.hintText : .bodyText)
-            .lineLimit(1)
-            .padding(.horizontal, 5)
+          HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if let nickname = row.nickname { Text(nickname).foregroundStyle(Color.secondaryText) }
+            if open {
+              Image(systemName: "square.and.pencil")
+                .foregroundStyle(light == nil ? Color.tertiaryText : .secondaryText)
+                .transition(.opacity)
+              if row.nickname == nil {
+                Text(Wording.addNickname).foregroundStyle(Color.secondaryText).opacity(light == nil ? 0 : 1)
+              }
+            }
+          }
+          .padding(.horizontal, 4)
         }
-        .buttonStyle(StepButtonStyle(light: model.light(of: item), rest: row.nickname == nil ? .buttonFill : .clear,
-                                     lit: .buttonHover, pressed: .buttonPressed))
+        .buttonStyle(BareButtonStyle())
+        .pointerStyle(.horizontalText)
+        .background {
+          if light != nil {
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.buttonFill).padding(.vertical, -1.5)
+          }
+        }
+        .overlay { if light == .keys { FocusRing(radius: 5).padding(.vertical, -1.5) } }
         .accessibilityLabel("Nickname for \(row.title)")
         .accessibilityValue(row.nickname ?? "")
+        .allowsHitTesting(open)
+        .accessibilityHidden(!open)
       }
     }
+    .font(Theme.nickname)
     .item(item)
-    // The box reaches past the text, which stays in line with the facts above.
-    .padding(.leading, -5)
   }
 }
 
@@ -356,7 +380,7 @@ private struct NicknameField: View {
           }
       }
       .foregroundStyle(Color.primaryText)
-      .padding(.horizontal, 5)
+      .padding(.horizontal, 4)
       // The fill and ring reach past the text's own height without adding to the line's, so the line under the title
       // stays where it was before typing began.
       .background {

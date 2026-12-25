@@ -14,6 +14,7 @@ struct SettingsPage: View {
         }
         .padding(.horizontal, Theme.margin)
         .padding(.bottom, 5)
+        AgentsLink()
         if model.notificationsOffInSystem {
           SettingsRow(symbol: "bell.slash", tint: .amber, label: Wording.notifications) {
             HStack(spacing: 8) {
@@ -24,7 +25,6 @@ struct SettingsPage: View {
         } else {
           SwitchRow(symbol: "bell", label: Wording.notifications, item: .notifications, isOn: model.settings.notifies)
         }
-        AgentsLink()
         SwitchRow(symbol: "power", label: Wording.openAtLogin, item: .openAtLogin, isOn: model.openAtLogin)
         if model.updates.canUpdate {
           SwitchRow(symbol: "arrow.down.circle", label: Wording.updateAutomatically, item: .updateAutomatically,
